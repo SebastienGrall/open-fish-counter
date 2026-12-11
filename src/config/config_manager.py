@@ -42,6 +42,13 @@ DEFAULT_CONFIG = {
     },
     "detection": {
         "pixel_threshold": 25,
+        "mode": "difference",
+        "background_history": 300,
+        "background_threshold": 25.0,
+        "min_blob_area": 0,
+        "min_blob_solidity": 0.0,
+        "object_polarity": "any",
+        "global_change_limit": 0.0,
         "required_motion_frames": 3,
         "no_motion_delay": 1.0,
     },

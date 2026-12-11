@@ -1,0 +1,1503 @@
+"""
+Fenêtre de réglage de la détection, non bloquante.
+
+L'acquisition continue pendant les réglages : chaque modification est
+appliquée immédiatement au détecteur, et des indicateurs en direct
+montrent l'effet obtenu (niveau de mouvement, seuils, objets filtrés).
+
+Les modifications ne sont écrites dans la configuration qu'avec le
+bouton « Enregistrer ». « Annuler les modifications » revient aux
+valeurs présentes à l'ouverture de la fenêtre.
+"""
+
+import copy
+from collections import deque
+
+import cv2
+import numpy as np
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+
+COLOR_LEVEL = QColor(40, 110, 200)
+COLOR_TRIGGER = QColor(220, 40, 40)
+COLOR_THRESHOLD = QColor(240, 140, 0)
+COLOR_EVENT = QColor(255, 210, 210)
+COLOR_REJECTED = QColor(200, 200, 200)
+COLOR_PASS = QColor(60, 160, 60)
+COLOR_FILTERED = QColor(150, 150, 150)
+
+
+class ClickablePreview(QLabel):
+    """
+    Aperçu du masque. Un clic émet la position relative (0-1) dans
+    l'image affichée, hors marges dues au redimensionnement.
+    """
+
+    clicked = Signal(float, float)
+
+    def mousePressEvent(self, event):
+        pixmap = self.pixmap()
+
+        if pixmap is None or pixmap.isNull():
+            return
+
+        offset_x = (self.width() - pixmap.width()) / 2
+        offset_y = (self.height() - pixmap.height()) / 2
+
+        x = (event.position().x() - offset_x) / pixmap.width()
+        y = (event.position().y() - offset_y) / pixmap.height()
+
+        if 0 <= x < 1 and 0 <= y < 1:
+            self.clicked.emit(x, y)
+
+
+class MotionHistoryWidget(QWidget):
+    """
+    Historique des dernières secondes :
+    - courbe bleue : mouvement de la cellule active la plus haute ;
+    - pointillés orange : seuil de cellule le plus bas ;
+    - points rouges : images où au moins une cellule déclenche ;
+    - fond rose : événement en cours ;
+    - fond gris : image ignorée (variation globale).
+    """
+
+    def __init__(self, capacity=300, parent=None):
+        super().__init__(parent)
+
+        self.samples = deque(maxlen=capacity)
+        self.capacity = capacity
+        self.seconds_shown = 0.0
+
+        self.setMinimumHeight(140)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Preferred,
+        )
+        self.setToolTip(
+            "Bleu : mouvement maximal parmi les cellules actives.\n"
+            "Pointillés orange : seuil de cellule.\n"
+            "Points rouges : cellule déclenchée.\n"
+            "Fond rose : événement en cours (enregistrement).\n"
+            "Fond gris : image ignorée (variation globale)."
+        )
+
+    def clear(self):
+        self.samples.clear()
+        self.update()
+
+    def add_sample(
+        self,
+        level,
+        threshold,
+        triggered,
+        event_active,
+        rejected,
+        seconds_shown,
+    ):
+        self.samples.append(
+            (level, threshold, triggered, event_active, rejected)
+        )
+        self.seconds_shown = seconds_shown
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        rect = self.rect().adjusted(34, 6, -6, -18)
+        painter.fillRect(self.rect(), self.palette().base())
+
+        if not self.samples or rect.width() <= 0:
+            painter.setPen(self.palette().text().color())
+            painter.drawText(
+                self.rect(),
+                Qt.AlignmentFlag.AlignCenter,
+                "En attente d'images…",
+            )
+            return
+
+        levels = [s[0] for s in self.samples]
+        thresholds = [s[1] for s in self.samples]
+
+        # Échelle : on garde toujours le seuil bien visible.
+        top = max(
+            max(levels),
+            max(thresholds) * 2,
+            1.0,
+        ) * 1.1
+
+        step = rect.width() / max(1, self.capacity - 1)
+        offset = self.capacity - len(self.samples)
+
+        def x_at(index):
+            return rect.left() + (offset + index) * step
+
+        def y_at(value):
+            return rect.bottom() - (
+                min(value, top) / top * rect.height()
+            )
+
+        # Bandes d'arrière-plan.
+        for index, sample in enumerate(self.samples):
+            _, _, _, event_active, rejected = sample
+
+            if not (event_active or rejected):
+                continue
+
+            color = COLOR_REJECTED if rejected else COLOR_EVENT
+            painter.fillRect(
+                QRectF(
+                    x_at(index) - step / 2,
+                    rect.top(),
+                    step + 1,
+                    rect.height(),
+                ),
+                color,
+            )
+
+        # Axes et graduations.
+        painter.setPen(QPen(self.palette().mid().color(), 1))
+        painter.drawRect(rect)
+        painter.setPen(self.palette().text().color())
+
+        for value in (0.0, top / 2, top):
+            painter.drawText(
+                QRectF(0, y_at(value) - 7, 30, 14),
+                Qt.AlignmentFlag.AlignRight
+                | Qt.AlignmentFlag.AlignVCenter,
+                f"{value:.0f}" if top >= 10 else f"{value:.1f}",
+            )
+
+        painter.drawText(
+            QRectF(rect.left(), rect.bottom() + 2, rect.width(), 14),
+            Qt.AlignmentFlag.AlignLeft,
+            f"-{self.seconds_shown:.0f} s",
+        )
+        painter.drawText(
+            QRectF(rect.left(), rect.bottom() + 2, rect.width(), 14),
+            Qt.AlignmentFlag.AlignRight,
+            "maintenant  (% de la cellule)",
+        )
+
+        # Seuil.
+        threshold_pen = QPen(COLOR_THRESHOLD, 1.5)
+        threshold_pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(threshold_pen)
+
+        for index in range(1, len(self.samples)):
+            painter.drawLine(
+                int(x_at(index - 1)),
+                int(y_at(thresholds[index - 1])),
+                int(x_at(index)),
+                int(y_at(thresholds[index])),
+            )
+
+        # Niveau.
+        painter.setPen(QPen(COLOR_LEVEL, 1.5))
+
+        for index in range(1, len(self.samples)):
+            painter.drawLine(
+                int(x_at(index - 1)),
+                int(y_at(levels[index - 1])),
+                int(x_at(index)),
+                int(y_at(levels[index])),
+            )
+
+        # Déclenchements.
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(COLOR_TRIGGER)
+
+        for index, sample in enumerate(self.samples):
+            if sample[2]:
+                painter.drawEllipse(
+                    QRectF(
+                        x_at(index) - 2,
+                        y_at(sample[0]) - 2,
+                        4,
+                        4,
+                    )
+                )
+
+
+class ThresholdGauge(QWidget):
+    """
+    Barre horizontale avec un repère de seuil.
+
+    above_color : couleur quand la valeur dépasse le seuil ;
+    below_color : couleur quand elle est en dessous.
+    """
+
+    def __init__(
+        self,
+        above_color,
+        below_color,
+        fixed_maximum=None,
+        decimals=1,
+        unit="",
+        parent=None,
+    ):
+        super().__init__(parent)
+
+        self.above_color = above_color
+        self.below_color = below_color
+        self.fixed_maximum = fixed_maximum
+        self.decimals = decimals
+        self.unit = unit
+
+        self.value = 0.0
+        self.threshold = 0.0
+        self.peak = 0.0
+        self.note = ""
+
+        self.setMinimumHeight(22)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+
+    def set_values(self, value, threshold, note=""):
+        self.value = float(value)
+        self.threshold = float(threshold)
+        self.note = note
+
+        # Pic qui décroît lentement : l'échelle reste stable.
+        self.peak = max(self.value, self.peak * 0.995)
+        self.update()
+
+    def _maximum(self):
+        if self.fixed_maximum is not None:
+            return self.fixed_maximum
+
+        return max(
+            self.threshold * 2,
+            self.peak * 1.1,
+            1.0,
+        )
+
+    def _format(self, value):
+        return f"{value:.{self.decimals}f}{self.unit}"
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        rect = self.rect().adjusted(1, 1, -1, -1)
+        maximum = self._maximum()
+
+        painter.fillRect(rect, self.palette().base())
+
+        fill_width = min(1.0, self.value / maximum) * rect.width()
+        active = self.threshold > 0
+        color = (
+            self.above_color
+            if active and self.value >= self.threshold
+            else self.below_color
+        )
+
+        painter.fillRect(
+            QRectF(rect.left(), rect.top(), fill_width, rect.height()),
+            color,
+        )
+
+        painter.setPen(QPen(self.palette().mid().color(), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+
+        if active:
+            x = rect.left() + min(
+                1.0,
+                self.threshold / maximum,
+            ) * rect.width()
+            painter.setPen(QPen(COLOR_THRESHOLD, 3))
+            painter.drawLine(
+                int(x),
+                rect.top(),
+                int(x),
+                rect.bottom(),
+            )
+
+        text = self._format(self.value)
+
+        if active:
+            text += f"   (seuil {self._format(self.threshold)})"
+        else:
+            text += "   (filtre désactivé)"
+
+        if self.note:
+            text += f"   {self.note}"
+
+        painter.setPen(self.palette().text().color())
+        painter.drawText(
+            rect.adjusted(6, 0, -6, 0),
+            Qt.AlignmentFlag.AlignVCenter
+            | Qt.AlignmentFlag.AlignLeft,
+            text,
+        )
+
+
+class DetectionPanel(QDialog):
+    """Fenêtre de réglage de la détection en direct."""
+
+    HISTORY_SECONDS = 10.0
+    PREVIEW_WIDTH = 360
+
+    def __init__(self, main_window):
+        super().__init__(main_window)
+
+        self.main_window = main_window
+        self.snapshot = None
+        self.dirty = False
+        self.frame_counter = 0
+
+        self.setWindowTitle(
+            "Réglage de la détection (en direct)"
+        )
+        self.setModal(False)
+        self.resize(1150, 780)
+
+        root_layout = QVBoxLayout(self)
+
+        intro = QLabel(
+            "L'acquisition continue pendant le réglage : chaque "
+            "modification s'applique immédiatement. Cliquez sur "
+            "« Enregistrer » pour la conserver."
+        )
+        intro.setWordWrap(True)
+        root_layout.addWidget(intro)
+
+        body = QHBoxLayout()
+        root_layout.addLayout(body, 1)
+
+        body.addWidget(self._build_live_column(), 3)
+        body.addWidget(self._build_settings_column(), 2)
+
+        root_layout.addLayout(self._build_buttons())
+
+    # ------------------------------------------------------------
+    # Construction de l'interface
+    # ------------------------------------------------------------
+
+    def _build_live_column(self):
+        column = QWidget()
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        state_group = QGroupBox("État en direct")
+        state_layout = QVBoxLayout(state_group)
+
+        self.state_label = QLabel("En attente d'images…")
+        self.state_label.setStyleSheet("font-weight: bold;")
+        state_layout.addWidget(self.state_label)
+
+        self.learning_label = QLabel("")
+        self.learning_label.setStyleSheet("color: #b06000;")
+        state_layout.addWidget(self.learning_label)
+
+        self.history_widget = MotionHistoryWidget()
+        state_layout.addWidget(self.history_widget)
+
+        layout.addWidget(state_group)
+
+        gauges_group = QGroupBox("Indicateurs et seuils actuels")
+        gauges_layout = QFormLayout(gauges_group)
+
+        self.cell_gauge = ThresholdGauge(
+            above_color=COLOR_TRIGGER,
+            below_color=COLOR_LEVEL,
+            unit=" %",
+        )
+        self.cell_gauge.setToolTip(
+            "Pourcentage de la cellule active la plus haute occupé "
+            "par des objets en mouvement, comparé au seuil de cette "
+            "cellule. Rouge = la cellule déclenche."
+        )
+        gauges_layout.addRow(
+            "Cellule la plus active :",
+            self.cell_gauge,
+        )
+
+        self.global_gauge = ThresholdGauge(
+            above_color=COLOR_REJECTED.darker(130),
+            below_color=COLOR_LEVEL,
+            unit=" %",
+        )
+        self.global_gauge.setToolTip(
+            "Part de toute l'image en mouvement (avant le filtre "
+            "des objets). Au-delà du seuil, l'image est ignorée : "
+            "variation de lumière ou d'exposition."
+        )
+        gauges_layout.addRow(
+            "Mouvement global :",
+            self.global_gauge,
+        )
+
+        self.area_gauge = ThresholdGauge(
+            above_color=COLOR_PASS,
+            below_color=COLOR_FILTERED,
+            decimals=0,
+            unit=" px",
+        )
+        self.area_gauge.setToolTip(
+            "Surface du plus grand objet en mouvement. Vert = assez "
+            "grand pour être conservé, gris = éliminé.\n"
+            "Pour régler : regarder la valeur au passage d'un "
+            "poisson et placer le seuil nettement en dessous."
+        )
+        gauges_layout.addRow(
+            "Plus grand objet :",
+            self.area_gauge,
+        )
+
+        self.solidity_gauge = ThresholdGauge(
+            above_color=COLOR_PASS,
+            below_color=COLOR_FILTERED,
+            fixed_maximum=1.0,
+            decimals=2,
+        )
+        self.solidity_gauge.setToolTip(
+            "Compacité du plus grand objet (1 = forme pleine). "
+            "Un poisson est compact, un panache ou un reflet "
+            "est découpé."
+        )
+        gauges_layout.addRow(
+            "Compacité de cet objet :",
+            self.solidity_gauge,
+        )
+
+        self.objects_label = QLabel("Objets : -")
+        gauges_layout.addRow("", self.objects_label)
+
+        layout.addWidget(gauges_group)
+
+        preview_group = QGroupBox("Masque de détection")
+        preview_layout = QVBoxLayout(preview_group)
+
+        self.preview_checkbox = QCheckBox(
+            "Afficher le masque"
+        )
+        self.preview_checkbox.setChecked(True)
+        preview_layout.addWidget(self.preview_checkbox)
+
+        self.preview_label = ClickablePreview()
+        self.preview_label.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.preview_label.setToolTip(
+            "Cliquer sur une cellule pour la sélectionner et "
+            "régler son seuil."
+        )
+        self.preview_label.clicked.connect(
+            self.on_preview_clicked
+        )
+        self.preview_label.setAlignment(
+            Qt.AlignmentFlag.AlignCenter
+        )
+        self.preview_label.setMinimumHeight(200)
+        # Taille imposée par la mise en page, pas par l'image :
+        # évite que la fenêtre grandisse à chaque rafraîchissement.
+        self.preview_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Ignored,
+        )
+        preview_layout.addWidget(self.preview_label, 1)
+
+        legend = QLabel(
+            "<span style='color:#e02020'>■</span> conservé (compte "
+            "pour la détection) &nbsp; "
+            "<span style='color:#f0a000'>■</span> éliminé par les "
+            "filtres d'objet &nbsp; "
+            "<span style='color:#808080'>■</span> cellule désactivée"
+            " &nbsp; <span style='color:#ffd800'>□</span> cellule "
+            "sélectionnée (cliquer pour sélectionner)"
+        )
+        legend.setWordWrap(True)
+        preview_layout.addWidget(legend)
+
+        layout.addWidget(preview_group, 1)
+
+        return column
+
+    def _build_settings_column(self):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 6, 0)
+        scroll.setWidget(content)
+
+        # Méthode -------------------------------------------------
+        method_group = QGroupBox("Méthode")
+        method_layout = QFormLayout(method_group)
+
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem(
+            "Différence entre images",
+            "difference",
+        )
+        self.mode_combo.addItem("Image de fond", "background")
+        self.mode_combo.addItem(
+            "Combiné (différence + fond)",
+            "combined",
+        )
+        self.mode_combo.setToolTip(
+            "Différence : compare chaque image à la précédente. "
+            "Réactif, adapté aux scènes stables.\n"
+            "Image de fond : compare chaque image à un fond appris "
+            "en continu. Plus robuste au bullage et à la turbidité, "
+            "détecte aussi les poissons lents.\n"
+            "Combiné : union des deux.\n"
+            "Changer de mode relance l'apprentissage du fond."
+        )
+        method_layout.addRow("Mode :", self.mode_combo)
+
+        self.pixel_threshold_spinbox = self._int_spinbox(
+            1,
+            255,
+            "Différence minimale de luminosité pour considérer "
+            "qu'un pixel a changé (modes différence et combiné).",
+        )
+        method_layout.addRow(
+            "Variation minimale d'un pixel :",
+            self.pixel_threshold_spinbox,
+        )
+
+        self.background_history_spinbox = self._int_spinbox(
+            10,
+            5000,
+            "Nombre d'images sur lesquelles le fond est appris.\n"
+            "Plus la valeur est grande, plus le fond évolue "
+            "lentement.\nModifier cette valeur relance "
+            "l'apprentissage du fond.",
+            suffix=" images",
+        )
+        method_layout.addRow(
+            "Mémoire du fond :",
+            self.background_history_spinbox,
+        )
+
+        self.background_threshold_spinbox = self._double_spinbox(
+            1.0,
+            200.0,
+            0,
+            1.0,
+            "Écart au fond nécessaire pour qu'un pixel soit "
+            "considéré en mouvement. Valeur plus haute = moins "
+            "sensible.\nModifier cette valeur relance "
+            "l'apprentissage du fond.",
+        )
+        method_layout.addRow(
+            "Sensibilité au fond :",
+            self.background_threshold_spinbox,
+        )
+
+        self.relearn_button = QPushButton("Réapprendre le fond")
+        self.relearn_button.setToolTip(
+            "Oublie le fond actuel et le réapprend à partir des "
+            "prochaines images (à faire quand la scène est vide)."
+        )
+        method_layout.addRow("", self.relearn_button)
+
+        layout.addWidget(method_group)
+
+        # Filtres --------------------------------------------------
+        filters_group = QGroupBox("Filtres anti-bruit")
+        filters_layout = QFormLayout(filters_group)
+
+        self.polarity_combo = QComboBox()
+        self.polarity_combo.addItem("Tous les changements", "any")
+        self.polarity_combo.addItem(
+            "Objets sombres (contre-jour)",
+            "dark",
+        )
+        self.polarity_combo.addItem("Objets clairs", "bright")
+        self.polarity_combo.setToolTip(
+            "Ne garde que les pixels devenus plus sombres (ou plus "
+            "clairs) que la référence.\nEn contre-jour, les poissons "
+            "sont sombres : ce filtre élimine reflets et taches de "
+            "lumière."
+        )
+        filters_layout.addRow("Type d'objet :", self.polarity_combo)
+
+        self.min_area_spinbox = self._int_spinbox(
+            0,
+            100000,
+            "Surface minimale d'un objet, en pixels de l'image "
+            "caméra. Élimine particules et bulles.\nRegarder "
+            "l'indicateur « Plus grand objet » au passage d'un "
+            "poisson et choisir une valeur nettement inférieure.",
+            suffix=" px",
+            step=10,
+            special="désactivé",
+        )
+        filters_layout.addRow(
+            "Surface minimale :",
+            self.min_area_spinbox,
+        )
+
+        self.min_solidity_spinbox = self._double_spinbox(
+            0.0,
+            1.0,
+            2,
+            0.05,
+            "Compacité minimale d'un objet (1 = forme pleine).\n"
+            "Un poisson est compact (environ 0,9), un panache ou un "
+            "reflet est découpé. Valeur conseillée : 0,80.",
+            special="désactivé",
+        )
+        filters_layout.addRow(
+            "Compacité minimale :",
+            self.min_solidity_spinbox,
+        )
+
+        self.global_limit_spinbox = self._double_spinbox(
+            0.0,
+            100.0,
+            0,
+            1.0,
+            "Si une plus grande part de l'image change d'un coup, "
+            "l'image est ignorée : variation de lumière (nuage, "
+            "exposition automatique), pas un poisson.",
+            suffix=" %",
+            special="désactivé",
+        )
+        filters_layout.addRow(
+            "Ignorer l'image au-delà de :",
+            self.global_limit_spinbox,
+        )
+
+        layout.addWidget(filters_group)
+
+        # Déclenchement -------------------------------------------
+        trigger_group = QGroupBox("Déclenchement et pré-buffer")
+        trigger_layout = QFormLayout(trigger_group)
+
+        self.required_frames_spinbox = self._int_spinbox(
+            1,
+            100,
+            "Nombre d'images consécutives avec mouvement "
+            "nécessaires pour confirmer un événement.",
+        )
+        trigger_layout.addRow(
+            "Images de confirmation :",
+            self.required_frames_spinbox,
+        )
+
+        self.no_motion_delay_spinbox = self._double_spinbox(
+            0.1,
+            60.0,
+            1,
+            0.1,
+            "Durée sans mouvement avant de terminer l'événement "
+            "et fermer la vidéo.",
+            suffix=" s",
+        )
+        trigger_layout.addRow(
+            "Délai de fin d'événement :",
+            self.no_motion_delay_spinbox,
+        )
+
+        self.pre_event_spinbox = self._double_spinbox(
+            0.0,
+            30.0,
+            1,
+            0.1,
+            "Durée vidéo conservée avant la confirmation du "
+            "mouvement, ajoutée au début de chaque vidéo.\n"
+            "À augmenter si l'arrivée du poisson manque au début "
+            "des vidéos.",
+            suffix=" s",
+        )
+        trigger_layout.addRow(
+            "Pré-buffer :",
+            self.pre_event_spinbox,
+        )
+
+        layout.addWidget(trigger_group)
+
+        # Cellules -------------------------------------------------
+        cells_group = QGroupBox("Seuil des cellules")
+        cells_layout = QFormLayout(cells_group)
+
+        self.cells_summary_label = QLabel("")
+        self.cells_summary_label.setWordWrap(True)
+        cells_layout.addRow(self.cells_summary_label)
+
+        self.selected_cell_label = QLabel()
+        self.selected_cell_label.setStyleSheet("font-weight: bold;")
+        cells_layout.addRow(
+            "Cellule sélectionnée :",
+            self.selected_cell_label,
+        )
+
+        self.cell_enabled_checkbox = QCheckBox("Activée")
+        self.cell_enabled_checkbox.setToolTip(
+            "Une cellule désactivée ne déclenche jamais "
+            "(surface de l'eau, reflet fixe...)."
+        )
+
+        self.cell_threshold_spinbox = self._int_spinbox(
+            0,
+            100,
+            "Pourcentage de la cellule qui doit être occupé par "
+            "des objets en mouvement pour qu'elle déclenche.",
+            suffix=" %",
+        )
+
+        cell_row = QHBoxLayout()
+        cell_row.addWidget(self.cell_enabled_checkbox)
+        cell_row.addWidget(QLabel("Seuil :"))
+        cell_row.addWidget(self.cell_threshold_spinbox, 1)
+        cells_layout.addRow("", cell_row)
+
+        self.all_cells_threshold_spinbox = self._int_spinbox(
+            0,
+            100,
+            "Seuil à appliquer à toutes les cellules actives.\n"
+            "Avec les filtres d'objet, 1 à 2 % suffit.\n"
+            "Le seuil d'une cellule se règle en cliquant dessus "
+            "dans le masque.",
+            suffix=" %",
+        )
+        self.all_cells_threshold_spinbox.setValue(1)
+
+        self.apply_all_cells_button = QPushButton(
+            "Appliquer à toutes les cellules actives"
+        )
+
+        cells_row = QHBoxLayout()
+        cells_row.addWidget(self.all_cells_threshold_spinbox)
+        cells_row.addWidget(self.apply_all_cells_button, 1)
+        cells_layout.addRow("Toutes les cellules :", cells_row)
+
+        layout.addWidget(cells_group)
+        layout.addStretch()
+
+        # La colonne garde toujours la largeur de ses champs.
+        scroll.setMinimumWidth(
+            content.sizeHint().width()
+            + scroll.verticalScrollBar().sizeHint().width()
+            + 4
+        )
+
+        # Connexions ----------------------------------------------
+        for combo in (self.mode_combo, self.polarity_combo):
+            combo.currentIndexChanged.connect(
+                self.on_setting_changed
+            )
+
+        for spinbox in (
+            self.pixel_threshold_spinbox,
+            self.background_history_spinbox,
+            self.background_threshold_spinbox,
+            self.min_area_spinbox,
+            self.min_solidity_spinbox,
+            self.global_limit_spinbox,
+            self.required_frames_spinbox,
+            self.no_motion_delay_spinbox,
+            self.pre_event_spinbox,
+        ):
+            spinbox.valueChanged.connect(
+                self.on_setting_changed
+            )
+
+        self.cell_enabled_checkbox.toggled.connect(
+            self.on_cell_changed
+        )
+        self.cell_threshold_spinbox.valueChanged.connect(
+            self.on_cell_changed
+        )
+
+        self.relearn_button.clicked.connect(
+            self.relearn_background
+        )
+        self.apply_all_cells_button.clicked.connect(
+            self.apply_threshold_to_all_cells
+        )
+
+        return scroll
+
+    def _build_buttons(self):
+        layout = QHBoxLayout()
+
+        self.dirty_label = QLabel("")
+        self.dirty_label.setStyleSheet(
+            "color: #b06000; font-weight: bold;"
+        )
+        layout.addWidget(self.dirty_label, 1)
+
+        self.revert_button = QPushButton(
+            "Annuler les modifications"
+        )
+        self.save_button = QPushButton("Enregistrer")
+        self.save_button.setDefault(True)
+        close_button = QPushButton("Fermer")
+
+        self.revert_button.clicked.connect(self.revert)
+        self.save_button.clicked.connect(self.save)
+        self.last_frame = None
+        close_button.clicked.connect(self.close)
+
+        layout.addWidget(self.revert_button)
+        layout.addWidget(self.save_button)
+        layout.addWidget(close_button)
+
+        return layout
+
+    @staticmethod
+    def _int_spinbox(
+        minimum,
+        maximum,
+        tooltip,
+        suffix="",
+        step=1,
+        special=None,
+    ):
+        spinbox = QSpinBox()
+        spinbox.setRange(minimum, maximum)
+        spinbox.setSingleStep(step)
+        spinbox.setToolTip(tooltip)
+        # Évite d'appliquer chaque chiffre pendant la saisie.
+        spinbox.setKeyboardTracking(False)
+
+        if suffix:
+            spinbox.setSuffix(suffix)
+
+        if special:
+            spinbox.setSpecialValueText(special)
+
+        return spinbox
+
+    @staticmethod
+    def _double_spinbox(
+        minimum,
+        maximum,
+        decimals,
+        step,
+        tooltip,
+        suffix="",
+        special=None,
+    ):
+        spinbox = QDoubleSpinBox()
+        spinbox.setRange(minimum, maximum)
+        spinbox.setDecimals(decimals)
+        spinbox.setSingleStep(step)
+        spinbox.setToolTip(tooltip)
+        spinbox.setKeyboardTracking(False)
+
+        if suffix:
+            spinbox.setSuffix(suffix)
+
+        if special:
+            spinbox.setSpecialValueText(special)
+
+        return spinbox
+
+    # ------------------------------------------------------------
+    # Ouverture, enregistrement, annulation
+    # ------------------------------------------------------------
+
+    def open_panel(self):
+        if not self.isVisible():
+            self.snapshot = self._capture_state()
+            self._load_controls(self.snapshot)
+            self._set_dirty(False)
+            self.history_widget.clear()
+
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _capture_state(self):
+        window = self.main_window
+
+        return {
+            "detector": window.motion_detector.get_settings(),
+            "required_motion_frames": (
+                window.required_motion_frames
+            ),
+            "no_motion_delay": window.no_motion_delay,
+            "pre_event_seconds": window.pre_event_seconds,
+            "cells": copy.deepcopy(window.video_widget.cells),
+        }
+
+    def _load_controls(self, state):
+        detector = state["detector"]
+
+        widgets = (
+            self.mode_combo,
+            self.polarity_combo,
+            self.pixel_threshold_spinbox,
+            self.background_history_spinbox,
+            self.background_threshold_spinbox,
+            self.min_area_spinbox,
+            self.min_solidity_spinbox,
+            self.global_limit_spinbox,
+            self.required_frames_spinbox,
+            self.no_motion_delay_spinbox,
+            self.pre_event_spinbox,
+        )
+
+        for widget in widgets:
+            widget.blockSignals(True)
+
+        self.mode_combo.setCurrentIndex(
+            max(0, self.mode_combo.findData(detector["mode"]))
+        )
+        self.polarity_combo.setCurrentIndex(
+            max(
+                0,
+                self.polarity_combo.findData(
+                    detector["object_polarity"]
+                ),
+            )
+        )
+        self.pixel_threshold_spinbox.setValue(
+            int(detector["pixel_threshold"])
+        )
+        self.background_history_spinbox.setValue(
+            int(detector["background_history"])
+        )
+        self.background_threshold_spinbox.setValue(
+            float(detector["background_threshold"])
+        )
+        self.min_area_spinbox.setValue(
+            int(detector["min_blob_area"])
+        )
+        self.min_solidity_spinbox.setValue(
+            float(detector["min_blob_solidity"])
+        )
+        self.global_limit_spinbox.setValue(
+            float(detector["global_change_limit"])
+        )
+        self.required_frames_spinbox.setValue(
+            int(state["required_motion_frames"])
+        )
+        self.no_motion_delay_spinbox.setValue(
+            float(state["no_motion_delay"])
+        )
+        self.pre_event_spinbox.setValue(
+            float(state["pre_event_seconds"])
+        )
+
+        for widget in widgets:
+            widget.blockSignals(False)
+
+        self._update_field_states()
+        self.refresh_cell_controls()
+
+    def _set_dirty(self, dirty):
+        self.dirty = dirty
+        self.dirty_label.setText(
+            "Modifications non enregistrées" if dirty else ""
+        )
+        self.revert_button.setEnabled(dirty)
+
+    def on_setting_changed(self, *_):
+        window = self.main_window
+
+        window.motion_detector.apply_settings(
+            {
+                "mode": self.mode_combo.currentData(),
+                "object_polarity": (
+                    self.polarity_combo.currentData()
+                ),
+                "pixel_threshold": (
+                    self.pixel_threshold_spinbox.value()
+                ),
+                "background_history": (
+                    self.background_history_spinbox.value()
+                ),
+                "background_threshold": (
+                    self.background_threshold_spinbox.value()
+                ),
+                "min_blob_area": self.min_area_spinbox.value(),
+                "min_blob_solidity": (
+                    self.min_solidity_spinbox.value()
+                ),
+                "global_change_limit": (
+                    self.global_limit_spinbox.value()
+                ),
+            }
+        )
+
+        window.required_motion_frames = (
+            self.required_frames_spinbox.value()
+        )
+        window.no_motion_delay = (
+            self.no_motion_delay_spinbox.value()
+        )
+        self._set_pre_event_seconds(
+            self.pre_event_spinbox.value()
+        )
+
+        self._update_field_states()
+        self._set_dirty(True)
+
+    def _set_pre_event_seconds(self, seconds):
+        window = self.main_window
+
+        if seconds != window.pre_event_seconds:
+            window.pre_event_seconds = seconds
+            window.frame_buffer.set_duration(seconds)
+
+    def _update_field_states(self):
+        mode = self.mode_combo.currentData()
+        uses_difference = mode in ("difference", "combined")
+        uses_background = mode in ("background", "combined")
+
+        self.pixel_threshold_spinbox.setEnabled(uses_difference)
+        self.background_history_spinbox.setEnabled(uses_background)
+        self.background_threshold_spinbox.setEnabled(
+            uses_background
+        )
+        self.relearn_button.setEnabled(uses_background)
+
+    def on_preview_clicked(self, x_ratio, y_ratio):
+        detector = self.main_window.motion_detector
+
+        col = min(detector.grid_cols - 1, int(x_ratio * detector.grid_cols))
+        row = min(detector.grid_rows - 1, int(y_ratio * detector.grid_rows))
+
+        # Passe par la fenêtre principale : sa sélection et son
+        # panneau latéral restent synchronisés.
+        self.main_window.on_cell_selected(
+            row * detector.grid_cols + col
+        )
+
+        if self.last_frame is not None:
+            self._update_preview(
+                self.last_frame,
+                self.main_window.video_widget.cells,
+            )
+
+    def refresh_cell_controls(self):
+        """Affiche la cellule sélectionnée et ses réglages."""
+        window = self.main_window
+        cell_id = window.current_cell
+        cell = (
+            window.video_widget.cells.get(cell_id)
+            if cell_id is not None
+            else None
+        )
+
+        self.cell_enabled_checkbox.blockSignals(True)
+        self.cell_threshold_spinbox.blockSignals(True)
+
+        if cell is None:
+            self.selected_cell_label.setText(
+                "aucune (cliquer sur le masque)"
+            )
+            self.cell_enabled_checkbox.setChecked(False)
+            self.cell_threshold_spinbox.setValue(0)
+        else:
+            self.selected_cell_label.setText(str(cell_id))
+            self.cell_enabled_checkbox.setChecked(
+                bool(cell["enabled"])
+            )
+            self.cell_threshold_spinbox.setValue(
+                int(cell["threshold"])
+            )
+
+        self.cell_enabled_checkbox.blockSignals(False)
+        self.cell_threshold_spinbox.blockSignals(False)
+
+        self.cell_enabled_checkbox.setEnabled(cell is not None)
+        self.cell_threshold_spinbox.setEnabled(cell is not None)
+
+    def on_cell_changed(self, *_):
+        window = self.main_window
+        cell_id = window.current_cell
+
+        if cell_id is None:
+            return
+
+        cell = window.video_widget.cells[cell_id]
+        cell["enabled"] = self.cell_enabled_checkbox.isChecked()
+        cell["threshold"] = self.cell_threshold_spinbox.value()
+
+        # Met à jour le panneau latéral sans réenregistrer :
+        # l'enregistrement passe par le bouton « Enregistrer ».
+        window.on_cell_selected(cell_id)
+        self._set_dirty(True)
+
+        if self.last_frame is not None:
+            self._update_preview(
+                self.last_frame,
+                window.video_widget.cells,
+            )
+
+    def relearn_background(self):
+        self.main_window.motion_detector.reset()
+        self.history_widget.clear()
+
+    def apply_threshold_to_all_cells(self):
+        value = self.all_cells_threshold_spinbox.value()
+        window = self.main_window
+
+        for cell in window.video_widget.cells.values():
+            if cell["enabled"]:
+                cell["threshold"] = value
+
+        # Met à jour le panneau de la cellule sélectionnée.
+        if window.current_cell is not None:
+            window.on_cell_selected(window.current_cell)
+
+        self._set_dirty(True)
+
+    def save(self):
+        self.main_window.save_grid_config()
+        self.main_window.logger.info(
+            "Réglages de détection enregistrés : %s | "
+            "confirmation=%d | délai=%.1f s",
+            self.main_window.motion_detector.get_settings(),
+            self.main_window.required_motion_frames,
+            self.main_window.no_motion_delay,
+        )
+
+        self.snapshot = self._capture_state()
+        self._set_dirty(False)
+
+    def revert(self):
+        if self.snapshot is None:
+            return
+
+        window = self.main_window
+        state = self.snapshot
+
+        window.motion_detector.apply_settings(state["detector"])
+        window.required_motion_frames = (
+            state["required_motion_frames"]
+        )
+        window.no_motion_delay = state["no_motion_delay"]
+        self._set_pre_event_seconds(state["pre_event_seconds"])
+        window.video_widget.cells = copy.deepcopy(state["cells"])
+
+        if window.current_cell is not None:
+            window.on_cell_selected(window.current_cell)
+
+        # Une modification de cellule faite entre-temps dans la
+        # fenêtre principale a pu être enregistrée : on réécrit la
+        # configuration pour revenir exactement à l'état initial.
+        window.save_grid_config()
+
+        self._load_controls(state)
+        self._set_dirty(False)
+
+    def closeEvent(self, event):
+        if self.dirty:
+            answer = QMessageBox.question(
+                self,
+                "Modifications non enregistrées",
+                "Les réglages de détection ont été modifiés.\n"
+                "Voulez-vous les enregistrer ?",
+                QMessageBox.StandardButton.Save
+                | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
+            )
+
+            if answer == QMessageBox.StandardButton.Cancel:
+                event.ignore()
+                return
+
+            if answer == QMessageBox.StandardButton.Save:
+                self.save()
+            else:
+                self.revert()
+
+        # Pas d'appel à QDialog.closeEvent : il rappellerait
+        # reject(), redirigé ici vers close().
+        event.accept()
+
+    def reject(self):
+        # Touche Échap : même comportement que « Fermer ».
+        self.close()
+
+    def showEvent(self, event):
+        self.main_window.motion_detector.collect_stats = True
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self.main_window.motion_detector.collect_stats = False
+        super().hideEvent(event)
+
+    # ------------------------------------------------------------
+    # Mise à jour en direct
+    # ------------------------------------------------------------
+
+    def update_live(self, frame, motion_levels):
+        window = self.main_window
+        detector = window.motion_detector
+        cells = window.video_widget.cells
+        stats = detector.last_stats
+
+        self.frame_counter += 1
+        self.last_frame = frame
+
+        enabled_cells = [
+            cell_id
+            for cell_id, cell in cells.items()
+            if cell["enabled"]
+        ]
+
+        best_cell = None
+        best_level = 0.0
+
+        for cell_id in enabled_cells:
+            level = motion_levels.get(cell_id, 0.0)
+
+            if best_cell is None or level > best_level:
+                best_cell = cell_id
+                best_level = level
+
+        if enabled_cells:
+            lowest_threshold = min(
+                cells[cell_id]["threshold"]
+                for cell_id in enabled_cells
+            )
+        else:
+            lowest_threshold = 0
+
+        triggered = any(
+            motion_levels.get(cell_id, 0.0)
+            >= cells[cell_id]["threshold"]
+            for cell_id in enabled_cells
+        )
+
+        fps = window.camera_manager.get_recording_fps() or 25.0
+        capacity = self.history_widget.capacity
+
+        self.history_widget.add_sample(
+            best_level,
+            lowest_threshold,
+            triggered and bool(motion_levels),
+            window.event_active,
+            stats["rejected"],
+            seconds_shown=capacity / fps,
+        )
+
+        best_threshold = (
+            cells[best_cell]["threshold"]
+            if best_cell is not None
+            else 0
+        )
+
+        self.cell_gauge.set_values(
+            best_level,
+            best_threshold,
+            note=(
+                f"cellule {best_cell}"
+                if best_cell is not None
+                else ""
+            ),
+        )
+
+        self.global_gauge.set_values(
+            stats["moving_percent"],
+            detector.global_change_limit,
+            note="IMAGE IGNORÉE" if stats["rejected"] else "",
+        )
+
+        self.area_gauge.set_values(
+            stats["largest_area"],
+            detector.min_blob_area,
+        )
+
+        self.solidity_gauge.set_values(
+            stats["largest_solidity"],
+            detector.min_blob_solidity,
+        )
+
+        self.objects_label.setText(
+            f"Objets conservés : {stats['kept_count']} "
+            f"sur {stats['blob_count']} candidats"
+        )
+
+        self._update_state_label(triggered)
+
+        if detector.is_learning_background():
+            self.learning_label.setText(
+                "Apprentissage du fond en cours : "
+                f"{detector.processed_frames}"
+                f"/{detector.background_history} images. "
+                "Les détections ne sont pas encore fiables."
+            )
+        else:
+            self.learning_label.setText("")
+
+        self.cells_summary_label.setText(
+            self._cells_summary(cells, enabled_cells)
+        )
+
+        # L'aperçu est plus coûteux : une image sur trois suffit.
+        if (
+            self.preview_checkbox.isChecked()
+            and self.frame_counter % 3 == 0
+        ):
+            self._update_preview(frame, cells)
+
+    def _update_state_label(self, triggered):
+        window = self.main_window
+
+        if window.event_active:
+            text = "MOUVEMENT DÉTECTÉ (événement en cours)"
+            color = "red"
+        elif triggered:
+            text = (
+                "Confirmation en cours : "
+                f"{window.motion_frame_count}"
+                f"/{window.required_motion_frames} images"
+            )
+            color = "orange"
+        else:
+            text = "Aucun mouvement"
+            color = "green"
+
+        if not window.recording_enabled:
+            text += "  –  enregistrement désactivé"
+
+        self.state_label.setText(text)
+        self.state_label.setStyleSheet(
+            f"font-weight: bold; color: {color};"
+        )
+
+    @staticmethod
+    def _cells_summary(cells, enabled_cells):
+        if not enabled_cells:
+            return "Aucune cellule active."
+
+        thresholds = sorted(
+            {cells[c]["threshold"] for c in enabled_cells}
+        )
+
+        if len(thresholds) == 1:
+            threshold_text = f"seuil {thresholds[0]} %"
+        else:
+            threshold_text = (
+                f"seuils de {thresholds[0]} à "
+                f"{thresholds[-1]} %"
+            )
+
+        return (
+            f"{len(enabled_cells)} cellules actives sur "
+            f"{len(cells)}, {threshold_text}."
+        )
+
+    def _update_preview(self, frame, cells):
+        detector = self.main_window.motion_detector
+        kept = detector.last_mask
+        raw = detector.last_raw_mask
+
+        height, width = frame.shape[:2]
+        scale = self.PREVIEW_WIDTH / width
+        size = (
+            self.PREVIEW_WIDTH,
+            max(1, int(round(height * scale))),
+        )
+
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+        preview = cv2.cvtColor(
+            (gray * 0.6).astype(np.uint8),
+            cv2.COLOR_GRAY2RGB,
+        )
+
+        if raw is not None:
+            raw_small = cv2.resize(
+                raw,
+                size,
+                interpolation=cv2.INTER_NEAREST,
+            )
+            preview[raw_small > 0] = (240, 160, 0)
+
+        if kept is not None:
+            kept_small = cv2.resize(
+                kept,
+                size,
+                interpolation=cv2.INTER_NEAREST,
+            )
+            preview[kept_small > 0] = (224, 32, 32)
+
+        rows = detector.grid_rows
+        cols = detector.grid_cols
+        preview_height, preview_width = preview.shape[:2]
+
+        for row in range(rows):
+            for col in range(cols):
+                cell = cells.get(row * cols + col)
+
+                if cell is None or cell["enabled"]:
+                    continue
+
+                x1 = col * preview_width // cols
+                x2 = (col + 1) * preview_width // cols
+                y1 = row * preview_height // rows
+                y2 = (row + 1) * preview_height // rows
+
+                region = preview[y1:y2, x1:x2]
+                region[:] = (region * 0.35 + 70).astype(np.uint8)
+
+        for row in range(1, rows):
+            y = row * preview_height // rows
+            preview[y, :] = (90, 90, 90)
+
+        for col in range(1, cols):
+            x = col * preview_width // cols
+            preview[:, x] = (90, 90, 90)
+
+        selected = self.main_window.current_cell
+
+        if selected is not None and selected < rows * cols:
+            row, col = divmod(selected, cols)
+            cv2.rectangle(
+                preview,
+                (col * preview_width // cols, row * preview_height // rows),
+                (
+                    (col + 1) * preview_width // cols - 1,
+                    (row + 1) * preview_height // rows - 1,
+                ),
+                (255, 216, 0),
+                2,
+            )
+
+        preview = np.ascontiguousarray(preview)
+        image = QImage(
+            preview.data,
+            preview_width,
+            preview_height,
+            preview_width * 3,
+            QImage.Format.Format_RGB888,
+        ).copy()
+
+        pixmap = QPixmap.fromImage(image).scaled(
+            self.preview_label.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.preview_label.setPixmap(pixmap)

@@ -41,6 +41,52 @@ Le logiciel fonctionne sous Windows et Debian avec :
 - délai configurable avant la fin d’un événement ;
 - affichage en temps réel des cellules déclenchées et du mouvement maximal.
 
+Trois modes de détection, réglables par station :
+
+- **différence entre images** : compare chaque image à la précédente, adapté aux scènes stables ;
+- **image de fond** : compare chaque image à un fond appris en continu, plus robuste au bullage et à la turbidité, et détecte aussi les poissons lents ;
+- **combiné** : union des deux.
+
+Filtres anti-bruit applicables dans tous les modes :
+
+- type d'objet : ne garder que les objets sombres (contre-jour) ou clairs ;
+- surface minimale d'un objet, pour éliminer particules et bulles ;
+- compacité minimale, pour éliminer panaches et reflets ;
+- rejet des images où une trop grande partie de l'image change d'un coup (lumière, exposition automatique).
+
+Avec ces filtres, le pourcentage par cellule ne compte que les objets conservés : un seuil de cellule de 1 à 2 % est alors suffisant.
+
+Ces réglages se font **en direct**, sans interrompre l'acquisition, dans *Paramètres › Réglage de la détection* (`Ctrl+D`). La fenêtre affiche :
+
+- l'historique des dernières secondes : mouvement maximal, seuil de cellule, déclenchements et événements ;
+- des jauges avec le seuil actuel : cellule la plus active, mouvement global, surface et compacité du plus grand objet ;
+- le masque de détection, distinguant les zones conservées de celles éliminées par les filtres ; un clic sur une cellule du masque la sélectionne pour l'activer, la désactiver ou régler son seuil.
+
+La même fenêtre règle aussi les images de confirmation, le délai de fin d'événement, le pré-buffer et le seuil de toutes les cellules actives en une fois.
+
+Les modifications ne sont conservées qu'avec le bouton *Enregistrer* ; *Annuler les modifications* revient aux valeurs d'ouverture.
+
+Réglage de départ pour une station en contre-jour avec bullage : mode *image de fond*, objets sombres, surface minimale 250 px, compacité 0,80, rejet au-delà de 30 %, seuil de cellule 1 %, et cellules de la surface de l'eau désactivées.
+
+### Évaluation hors ligne des réglages
+
+Le script `scripts/evaluate_detection.py` rejoue des vidéos d'exemple et compare plusieurs réglages :
+
+```text
+data/samples/
+├── with_fish/          vidéos avec poisson
+├── without_fish/       vidéos sans poisson (bullage, lumière…)
+└── annotations.json    moments où le poisson est visible (facultatif)
+```
+
+```bash
+python scripts/evaluate_detection.py --disable-top-rows 2
+python scripts/evaluate_detection.py --preset fond_forme --export-dir out
+python scripts/evaluate_detection.py --sweep --disable-top-rows 2
+```
+
+Le script indique pour chaque réglage les poissons détectés et les fausses alertes. `--export-dir` produit des vidéos de diagnostic montrant l'image, le masque et les cellules déclenchées.
+
 ### Enregistrement vidéo
 
 - démarrage automatique d’un enregistrement lorsqu’un événement est confirmé ;
@@ -99,7 +145,8 @@ Un manifeste JSON global est également créé pour chaque événement.
 
 ### Configuration et journalisation
 
-- fenêtre de paramètres avec défilement pour les petits écrans ;
+- menu *Paramètres* : réglage de la détection en direct, station et enregistrement, caméra ;
+- paramètres de la station, de l'enregistrement et de la caméra regroupés par onglets, avec défilement pour les petits écrans ;
 - sauvegarde de la configuration dans le dossier utilisateur ;
 - migration d’une ancienne configuration du projet ;
 - chemins compatibles Windows et Linux ;

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QScrollArea,
     QLabel,
+    QTabWidget,
 )
 from PySide6.QtCore import Qt
 from pathlib import Path
@@ -24,10 +25,6 @@ class SettingsDialog(QDialog):
     def __init__(
         self,
         station_name,
-        pixel_threshold,
-        required_motion_frames,
-        no_motion_delay,
-        pre_event_seconds,
         recordings_directory,
         snapshots_enabled,
         disk_warning_percent,
@@ -48,6 +45,7 @@ class SettingsDialog(QDialog):
         camera_gain_auto,
         camera_gain,
         camera_capabilities=None,
+        initial_tab="station",
         parent=None,
     ):
         super().__init__(parent)
@@ -62,68 +60,29 @@ class SettingsDialog(QDialog):
         )
 
         self.resize(
-            1000,
-            600,
+            760,
+            640,
         )
 
         self.camera_capabilities = (
             camera_capabilities or {}
         )
 
-        # Layout principal de la fenêtre.
-        # Il contient la zone déroulante et les boutons fixes.
+        # Layout principal : un onglet par thème, chacun dans
+        # une zone déroulante pour les petits écrans. Les boutons
+        # restent fixes en bas.
         dialog_layout = QVBoxLayout(self)
 
-        # Zone de défilement contenant les paramètres.
-        self.settings_scroll_area = QScrollArea()
+        self.tabs = QTabWidget()
+        dialog_layout.addWidget(self.tabs, 1)
 
-        self.settings_scroll_area.setWidgetResizable(
-            True
+        station_page_layout = self._add_tab(
+            "Station et enregistrement",
+            "station",
         )
-
-        self.settings_scroll_area.setFrameShape(
-            QScrollArea.Shape.NoFrame
-        )
-
-        self.settings_scroll_area.setHorizontalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
-
-        self.settings_scroll_area.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
-        )
-
-        # Widget réellement placé dans la zone déroulante.
-        settings_content_widget = QWidget()
-
-        main_layout = QHBoxLayout(
-            settings_content_widget
-        )
-
-        main_layout.setContentsMargins(
-            6,
-            6,
-            6,
-            6,
-        )
-
-        main_layout.setSpacing(
-            10
-        )
-
-        left_column = QVBoxLayout()
-        right_column = QVBoxLayout()
-
-        main_layout.addLayout(left_column, 1)
-        main_layout.addLayout(right_column, 1)
-
-        self.settings_scroll_area.setWidget(
-            settings_content_widget
-        )
-
-        dialog_layout.addWidget(
-            self.settings_scroll_area,
-            1,
+        camera_page_layout = self._add_tab(
+            "Caméra",
+            "camera",
         )
 
         station_group = QGroupBox(
@@ -156,7 +115,7 @@ class SettingsDialog(QDialog):
             self.station_name_edit,
         )
 
-        left_column.addWidget(
+        station_page_layout.addWidget(
             station_group
         )
 
@@ -343,7 +302,7 @@ class SettingsDialog(QDialog):
             self.camera_actual_settings_label,
         )
 
-        left_column.addWidget(camera_group)
+        camera_page_layout.addWidget(camera_group)
 
         # Réglages avancés propres aux caméras IC4.
         self.ic4_settings_group = QGroupBox(
@@ -464,89 +423,11 @@ class SettingsDialog(QDialog):
             self.update_ic4_manual_fields
         )
 
-        left_column.addWidget(
+        camera_page_layout.addWidget(
             self.ic4_settings_group
         )
 
-        left_column.addStretch()
-
-        # Paramètres de détection
-        detection_group = QGroupBox(
-            "Détection de mouvement"
-        )
-
-        detection_layout = QFormLayout(
-            detection_group
-        )
-
-        self.pixel_threshold_spinbox = QSpinBox()
-        self.pixel_threshold_spinbox.setRange(
-            1,
-            255,
-        )
-        self.pixel_threshold_spinbox.setValue(
-            int(pixel_threshold)
-        )
-
-        self.pixel_threshold_spinbox.setToolTip(
-            "Différence minimale de luminosité pour "
-            "considérer qu'un pixel a changé."
-        )
-
-        detection_layout.addRow(
-            "Variation minimale d'un pixel :",
-            self.pixel_threshold_spinbox,
-        )
-
-        self.required_frames_spinbox = QSpinBox()
-        self.required_frames_spinbox.setRange(
-            1,
-            100,
-        )
-        self.required_frames_spinbox.setValue(
-            int(required_motion_frames)
-        )
-
-        self.required_frames_spinbox.setToolTip(
-            "Nombre d'images consécutives avec mouvement "
-            "nécessaires pour confirmer un événement."
-        )
-
-        detection_layout.addRow(
-            "Images de confirmation :",
-            self.required_frames_spinbox,
-        )
-
-        self.no_motion_delay_spinbox = (
-            QDoubleSpinBox()
-        )
-
-        self.no_motion_delay_spinbox.setRange(
-            0.1,
-            60.0,
-        )
-        self.no_motion_delay_spinbox.setDecimals(1)
-        self.no_motion_delay_spinbox.setSingleStep(
-            0.1
-        )
-        self.no_motion_delay_spinbox.setSuffix(
-            " s"
-        )
-        self.no_motion_delay_spinbox.setValue(
-            float(no_motion_delay)
-        )
-
-        self.no_motion_delay_spinbox.setToolTip(
-            "Durée sans mouvement avant de terminer "
-            "l'événement et fermer la vidéo."
-        )
-
-        detection_layout.addRow(
-            "Délai de fin d'événement :",
-            self.no_motion_delay_spinbox,
-        )
-
-        right_column.addWidget(detection_group)
+        camera_page_layout.addStretch()
 
         # Paramètres d'enregistrement
         recording_group = QGroupBox(
@@ -555,28 +436,6 @@ class SettingsDialog(QDialog):
 
         recording_layout = QFormLayout(
             recording_group
-        )
-
-        self.pre_event_spinbox = QDoubleSpinBox()
-        self.pre_event_spinbox.setRange(
-            0.0,
-            30.0,
-        )
-        self.pre_event_spinbox.setDecimals(1)
-        self.pre_event_spinbox.setSingleStep(0.1)
-        self.pre_event_spinbox.setSuffix(" s")
-        self.pre_event_spinbox.setValue(
-            float(pre_event_seconds)
-        )
-
-        self.pre_event_spinbox.setToolTip(
-            "Durée vidéo conservée avant la confirmation "
-            "du mouvement."
-        )
-
-        recording_layout.addRow(
-            "Pré-buffer :",
-            self.pre_event_spinbox,
         )
 
         self.disk_warning_spinbox = QSpinBox()
@@ -758,8 +617,8 @@ class SettingsDialog(QDialog):
             directory_widget,
         )
 
-        right_column.addWidget(recording_group)
-        right_column.addStretch()
+        station_page_layout.addWidget(recording_group)
+        station_page_layout.addStretch()
 
         # Boutons
         button_box = QDialogButtonBox(
@@ -784,6 +643,32 @@ class SettingsDialog(QDialog):
         self.update_camera_fields()
 
         self.update_disk_thresholds()
+
+        tab_index = self.tab_keys.index(initial_tab) if (
+            initial_tab in self.tab_keys
+        ) else 0
+        self.tabs.setCurrentIndex(tab_index)
+
+    def _add_tab(self, title, key):
+        """Crée un onglet déroulant et renvoie son layout vertical."""
+        if not hasattr(self, "tab_keys"):
+            self.tab_keys = []
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        page = QWidget()
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(6, 6, 6, 6)
+        page_layout.setSpacing(10)
+
+        scroll_area.setWidget(page)
+
+        self.tabs.addTab(scroll_area, title)
+        self.tab_keys.append(key)
+
+        return page_layout
 
     def update_disk_thresholds(self):
         warning_percent = (
@@ -834,18 +719,6 @@ class SettingsDialog(QDialog):
         return {
             "station_name": (
                 self.station_name_edit.text().strip()
-            ),
-            "pixel_threshold": (
-                self.pixel_threshold_spinbox.value()
-            ),
-            "required_motion_frames": (
-                self.required_frames_spinbox.value()
-            ),
-            "no_motion_delay": (
-                self.no_motion_delay_spinbox.value()
-            ),
-            "pre_event_seconds": (
-                self.pre_event_spinbox.value()
             ),
             "recordings_directory": (
                 self.recordings_directory_edit.text().strip()

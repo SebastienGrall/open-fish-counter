@@ -5,6 +5,7 @@ __pycache__/
 data/recordings/*
 data/snapshots/*
 dataset/*
+data/samples/
 
 !data/recordings/.gitkeep
 !data/snapshots/.gitkeep

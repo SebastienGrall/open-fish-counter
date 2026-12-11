@@ -6,6 +6,7 @@ import gc
 import shutil
 
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -26,6 +27,7 @@ from motion.motion_detector import MotionDetector
 from recording.frame_buffer import FrameBuffer
 from recording.video_recorder import VideoRecorder
 from ui.settings_dialog import SettingsDialog
+from ui.detection_panel import DetectionPanel
 from config.config_manager import ConfigManager
 from config.config_paths import (
     prepare_user_config_file,
@@ -146,15 +148,14 @@ class MainWindow(QMainWindow):
             }
 
         # Création du moteur de détection avec les paramètres chargés.
+        # Les clés de detection_config propres au détecteur
+        # (mode, filtres...) sont appliquées, les autres ignorées.
         self.motion_detector = MotionDetector(
             grid_rows=self.video_widget.grid_rows,
             grid_cols=self.video_widget.grid_cols,
-            pixel_threshold=int(
-                detection_config.get(
-                    "pixel_threshold",
-                    25,
-                )
-            ),
+        )
+        self.motion_detector.apply_settings(
+            detection_config
         )
 
         # Paramètres généraux chargés.
@@ -616,14 +617,11 @@ class MainWindow(QMainWindow):
             self.on_display_mode_changed
         )
 
-        # Fenêtre des paramètres généraux.
-        self.settings_button = QPushButton(
-            "Paramètres"
-        )
+        # Fenêtre de réglage de la détection, créée à la
+        # première ouverture.
+        self.detection_panel = None
 
-        self.settings_button.clicked.connect(
-            self.open_settings_dialog
-        )
+        self.build_menus()
 
         self.best_snapshot_frame = None
         self.best_snapshot_score = 0.0
@@ -686,12 +684,6 @@ class MainWindow(QMainWindow):
             self.stop_recording_button
         )
 
-        side_layout.addSpacing(30)
-
-        side_layout.addWidget(
-            self.settings_button
-        )
-
         side_layout.addStretch()
 
         layout.addWidget(self.video_widget, 4)
@@ -725,6 +717,73 @@ class MainWindow(QMainWindow):
 
         # Ouvre la fenêtre en maximisé
         self.showMaximized()
+
+    def build_menus(self):
+        """Barre de menus : Paramètres et Aide."""
+        self.station_settings_action = QAction(
+            "Station et enregistrement…",
+            self,
+        )
+        self.station_settings_action.setToolTip(
+            "Nom de la station, dossier d'enregistrement, "
+            "durée des fichiers, disque."
+        )
+        self.station_settings_action.triggered.connect(
+            lambda: self.open_settings_dialog("station")
+        )
+
+        self.camera_settings_action = QAction(
+            "Caméra…",
+            self,
+        )
+        self.camera_settings_action.setToolTip(
+            "Type de caméra, résolution, fréquence, "
+            "exposition et gain."
+        )
+        self.camera_settings_action.triggered.connect(
+            lambda: self.open_settings_dialog("camera")
+        )
+
+        self.detection_settings_action = QAction(
+            "Réglage de la détection (en direct)…",
+            self,
+        )
+        self.detection_settings_action.setShortcut("Ctrl+D")
+        self.detection_settings_action.setToolTip(
+            "Mode, sensibilité, filtres, seuils des cellules et "
+            "pré-buffer, réglés sans interrompre l'acquisition."
+        )
+        self.detection_settings_action.triggered.connect(
+            self.open_detection_panel
+        )
+
+        about_action = QAction("À propos", self)
+        about_action.triggered.connect(self.show_about)
+
+        menu_bar = self.menuBar()
+
+        settings_menu = menu_bar.addMenu("&Paramètres")
+        settings_menu.addAction(self.detection_settings_action)
+        settings_menu.addSeparator()
+        settings_menu.addAction(self.station_settings_action)
+        settings_menu.addAction(self.camera_settings_action)
+
+        help_menu = menu_bar.addMenu("&Aide")
+        help_menu.addAction(about_action)
+
+    def show_about(self):
+        QMessageBox.about(
+            self,
+            f"À propos de {APP_NAME}",
+            f"<b>{APP_NAME}</b><br>Version {APP_VERSION}<br><br>"
+            f"Configuration : {self.config_file}",
+        )
+
+    def open_detection_panel(self):
+        if self.detection_panel is None:
+            self.detection_panel = DetectionPanel(self)
+
+        self.detection_panel.open_panel()
 
     def update_frame(self):
         if not self.camera_manager.is_open:
@@ -804,6 +863,15 @@ class MainWindow(QMainWindow):
         event_data = self.update_event_indicator(
             motion_levels
         )
+
+        if (
+            self.detection_panel is not None
+            and self.detection_panel.isVisible()
+        ):
+            self.detection_panel.update_live(
+                frame,
+                motion_levels,
+            )
 
         if (
             self.snapshots_enabled
@@ -893,6 +961,16 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event):
+        # Laisse la fenêtre de détection proposer d'enregistrer
+        # ses modifications ; l'utilisateur peut annuler.
+        if (
+            self.detection_panel is not None
+            and self.detection_panel.isVisible()
+            and not self.detection_panel.close()
+        ):
+            event.ignore()
+            return
+
         self.logger.info(
             "Fermeture de l'application."
         )
@@ -946,6 +1024,10 @@ class MainWindow(QMainWindow):
 
     def on_cell_selected(self, cell_id):
         self.current_cell = cell_id
+        self.video_widget.selected_cell = cell_id
+
+        if self.detection_panel is not None:
+            self.detection_panel.refresh_cell_controls()
 
         self.cell_label.setText(
             f"Cellule : {cell_id}"
@@ -1090,9 +1172,7 @@ class MainWindow(QMainWindow):
                 "gain": self.camera_gain,
             },
             "detection": {
-                "pixel_threshold": (
-                    self.motion_detector.pixel_threshold
-                ),
+                **self.motion_detector.get_settings(),
                 "required_motion_frames": (
                     self.required_motion_frames
                 ),
@@ -1260,7 +1340,7 @@ class MainWindow(QMainWindow):
             display_mode
         )
 
-    def open_settings_dialog(self):
+    def open_settings_dialog(self, initial_tab="station"):
         timer_was_active = self.timer.isActive()
 
         ic4_devices = (
@@ -1287,18 +1367,6 @@ class MainWindow(QMainWindow):
         try:
             dialog = SettingsDialog(
                 station_name=self.station_name,
-                pixel_threshold=(
-                    self.motion_detector.pixel_threshold
-                ),
-                required_motion_frames=(
-                    self.required_motion_frames
-                ),
-                no_motion_delay=(
-                    self.no_motion_delay
-                ),
-                pre_event_seconds=(
-                    self.pre_event_seconds
-                ),
                 recordings_directory=str(
                     self.recordings_directory
                 ),
@@ -1337,6 +1405,7 @@ class MainWindow(QMainWindow):
                     self.camera_gain_auto
                 ),
                 camera_gain=self.camera_gain,
+                initial_tab=initial_tab,
                 parent=self,
             )
 
@@ -1364,26 +1433,8 @@ class MainWindow(QMainWindow):
                 )
 
     def apply_general_settings(self, settings):
-        self.motion_detector.pixel_threshold = int(
-            settings["pixel_threshold"]
-        )
-
-        self.required_motion_frames = int(
-            settings["required_motion_frames"]
-        )
-
-        self.no_motion_delay = float(
-            settings["no_motion_delay"]
-        )
-
-        self.pre_event_seconds = float(
-            settings["pre_event_seconds"]
-        )
-
-        self.frame_buffer.set_duration(
-            self.pre_event_seconds
-        )
-
+        # Les réglages de détection et le pré-buffer sont gérés
+        # par la fenêtre de réglage en direct (DetectionPanel).
         self.snapshots_enabled = bool(
             settings.get(
                 "snapshots_enabled",
@@ -1716,6 +1767,11 @@ class MainWindow(QMainWindow):
         print(
             f"- Seuil pixel : "
             f"{self.motion_detector.pixel_threshold}"
+        )
+
+        print(
+            f"- Détection : "
+            f"{self.motion_detector.get_settings()}"
         )
 
         print(
