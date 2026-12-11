@@ -11,8 +11,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PySide6 import __version__ as pyside_version
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, qVersion
 from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
@@ -60,6 +59,22 @@ def ic4_version():
     return getattr(imagingcontrol4, "__version__", "installé")
 
 
+def pyside_version():
+    """
+    Version de PySide6. Ne passe pas par PySide6.__version__ : il
+    manque si le fichier PySide6/__init__.py a été supprimé (par
+    exemple en désinstallant un module complémentaire avec pip), alors
+    que le reste de PySide6 fonctionne.
+    """
+    for distribution in ("PySide6", "PySide6_Essentials", "PySide6-Essentials"):
+        try:
+            return metadata.version(distribution)
+        except metadata.PackageNotFoundError:
+            continue
+
+    return f"Qt {qVersion()}"
+
+
 def operating_system():
     system = platform.system()
 
@@ -91,7 +106,7 @@ def build_about_text(camera=None, files=None):
         "",
         "ENVIRONNEMENT",
         f"Python : {platform.python_version()}",
-        f"PySide6 : {pyside_version}",
+        f"PySide6 : {pyside_version()}",
         f"OpenCV : {cv2.__version__}",
         f"NumPy : {np.__version__}",
         f"IC Imaging Control 4 : {ic4_version() or 'non installé'}",

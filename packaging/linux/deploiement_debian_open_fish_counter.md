@@ -47,11 +47,20 @@ python -m pip uninstall -y PySide6_Pdf PySide6_WebEngine
 python -m pip check
 ```
 
+Ces paquets partagent le dossier `PySide6/` avec PySide6_Essentials : leur désinstallation peut supprimer le fichier commun `PySide6/__init__.py`. Le réinstaller ensuite :
+
+```bash
+python -m pip install --force-reinstall --no-deps "PySide6_Essentials==6.11.2"
+```
+
 Vérification :
 
 ```bash
 python -m pip list | grep -Ei "pyside|shiboken"
+python -c "import PySide6; print(PySide6.__version__, PySide6.__file__)"
 ```
+
+La seconde commande doit afficher `6.11.2` et un chemin se terminant par `PySide6/__init__.py`. Une erreur `cannot import name '__version__' from 'PySide6' (unknown location)` signale que ce fichier manque : relancer la réinstallation ci-dessus.
 
 Résultat attendu :
 
