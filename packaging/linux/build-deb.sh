@@ -7,21 +7,27 @@ cd "${PROJECT_ROOT}"
 
 PACKAGE_NAME="open-fish-counter"
 
-APP_VERSION="$(
-    python3 -c '
+# Identité du logiciel : source unique, src/version.py (lu sans
+# importer l'application).
+read_version_constant() {
+    PYTHONIOENCODING=utf-8 python3 - "$1" <<'PY'
 import importlib.util
+import sys
 from pathlib import Path
 
-version_file = Path("src/version.py")
-spec = importlib.util.spec_from_file_location(
-    "open_fish_counter_version",
-    version_file,
-)
+spec = importlib.util.spec_from_file_location("ofc_version", Path("src/version.py"))
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-print(module.APP_VERSION)
-'
-)"
+value = getattr(module, sys.argv[1])
+print(", ".join(value) if isinstance(value, tuple) else value)
+PY
+}
+
+APP_VERSION="$(read_version_constant APP_VERSION)"
+APP_DESCRIPTION="$(read_version_constant APP_DESCRIPTION)"
+ORGANIZATION_NAME="$(read_version_constant ORGANIZATION_NAME)"
+COPYRIGHT="$(read_version_constant COPYRIGHT)"
+LICENSE_NAME="$(read_version_constant LICENSE_NAME)"
 
 if [[ -z "${APP_VERSION}" ]]; then
     echo "Erreur: APP_VERSION est vide dans src/version.py." >&2
@@ -52,6 +58,34 @@ if [[ ! -f "assets/icons/open-fish-counter-256.png" ]]; then
     exit 1
 fi
 
+# Contrôles de l'environnement (venv actif) avant la construction.
+if ! python -c "import PyInstaller" >/dev/null 2>&1; then
+    echo "Erreur: PyInstaller est absent. Activer le venv puis :" >&2
+    echo "  python -m pip install -r requirements-dev.txt" >&2
+    exit 1
+fi
+
+if ! python -c "import PySide6; PySide6.__version__" >/dev/null 2>&1; then
+    echo "Erreur: installation de PySide6 incomplete (PySide6/__init__.py manquant). Reparer avec :" >&2
+    echo '  python -m pip install --force-reinstall --no-deps "PySide6_Essentials==6.11.2"' >&2
+    exit 1
+fi
+
+# Contrôles du projet. SKIP_CHECKS=1 pour les sauter (déconseillé
+# pour une livraison).
+if [[ "${SKIP_CHECKS:-0}" == "1" ]]; then
+    echo "Attention: controles ruff et pytest sautes (SKIP_CHECKS=1)."
+elif python -c "import pytest, ruff" >/dev/null 2>&1; then
+    python -m ruff format --check .
+    python -m ruff check .
+    QT_QPA_PLATFORM=offscreen python -m pytest -q
+else
+    echo "Attention: ruff ou pytest absents, controles sautes" \
+        "(python -m pip install -r requirements-dev.txt)."
+fi
+
+rm -rf "${PROJECT_ROOT}/build/OpenFishCounter-linux" "${PYINSTALLER_DIST}"
+
 python -m PyInstaller \
     --noconfirm \
     --clean \
@@ -65,6 +99,7 @@ mkdir -p \
     "${PACKAGE_ROOT}/usr/share/applications" \
     "${PACKAGE_ROOT}/usr/share/icons/hicolor/scalable/apps" \
     "${PACKAGE_ROOT}/usr/share/icons/hicolor/256x256/apps" \
+    "${PACKAGE_ROOT}/usr/share/doc/${PACKAGE_NAME}" \
     "${OUTPUT_DIR}"
 
 cp -a "${PYINSTALLER_DIST}/." \
@@ -98,19 +133,31 @@ install -m 0644 \
     "assets/icons/open-fish-counter-256.png" \
     "${PACKAGE_ROOT}/usr/share/icons/hicolor/256x256/apps/open-fish-counter.png"
 
+# Licence au format attendu par Debian.
+{
+    echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
+    echo "Upstream-Name: Open Fish Counter"
+    echo
+    echo "Files: *"
+    echo "Copyright: ${COPYRIGHT}"
+    echo "License: ${LICENSE_NAME}"
+    sed -e 's/^$/./' -e 's/^/ /' LICENSE
+} > "${PACKAGE_ROOT}/usr/share/doc/${PACKAGE_NAME}/copyright"
+chmod 0644 "${PACKAGE_ROOT}/usr/share/doc/${PACKAGE_NAME}/copyright"
+
 cat > "${PACKAGE_ROOT}/DEBIAN/control" <<CONTROL
 Package: ${PACKAGE_NAME}
 Version: ${APP_VERSION}
 Section: science
 Priority: optional
 Architecture: ${ARCHITECTURE}
-Maintainer: Sebastien Grall
-Depends: libc6, libgl1, libglib2.0-0, libx11-6, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3, libfontconfig1, libfreetype6
+Maintainer: ${ORGANIZATION_NAME}
+Depends: libc6, libgl1, libglib2.0-0, libx11-6, libx11-xcb1, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-shm0, libxcb-sync1, libxcb-xfixes0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libdbus-1-3, libfontconfig1, libfreetype6
 Recommends: desktop-file-utils, hicolor-icon-theme
-Description: Application de videocomptage par detection de mouvement
+Description: ${APP_DESCRIPTION}
  Open Fish Counter gere les cameras OpenCV et les cameras industrielles
- The Imaging Source via IC Imaging Control 4. Il enregistre les evenements,
- les metadonnees, les snapshots et les videos decoupees en plusieurs parties.
+ The Imaging Source via IC Imaging Control 4. Il detecte le mouvement
+ dans une grille de cellules et enregistre des videos des passages.
 CONTROL
 
 cat > "${PACKAGE_ROOT}/DEBIAN/postinst" <<'POSTINST'

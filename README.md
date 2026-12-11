@@ -339,10 +339,15 @@ Tester l'installateur sur un poste sans Python avant une livraison.
 
 ## Construction du paquet Debian
 
+Depuis la racine du projet, environnement virtuel actif (avec `requirements.txt`, `requirements-ic4.txt` et `requirements-dev.txt`) :
+
 ```bash
+source .venv/bin/activate
 chmod +x packaging/linux/build-deb.sh
 ./packaging/linux/build-deb.sh
 ```
+
+Le script vérifie l'environnement (PyInstaller, installation de PySide6), contrôle le projet (`ruff format --check`, `ruff check`, `pytest`), construit l'application puis le paquet. Version, description, organisme et licence du paquet viennent de `src/version.py`. `SKIP_CHECKS=1 ./packaging/linux/build-deb.sh` saute ruff et pytest.
 
 Le paquet est généré dans :
 

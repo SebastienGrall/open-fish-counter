@@ -24,6 +24,7 @@ import numpy as np
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QGuiApplication,
     QImage,
     QPainter,
     QPen,
@@ -107,7 +108,7 @@ class MotionHistoryWidget(QWidget):
         self.capacity = capacity
         self.seconds_shown = 0.0
 
-        self.setMinimumHeight(140)
+        self.setMinimumHeight(110)
         self.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Preferred,
@@ -418,7 +419,14 @@ class DetectionPanel(QDialog):
         self.settings_tabs.addTab(self._build_image_settings_tab(), "Image caméra")
         self.settings_tabs.addTab(self._build_settings_column(), "Détection")
 
-        body.addWidget(self._build_live_column(), 3)
+        # Colonne de gauche défilante : sur un petit écran (1366 × 768),
+        # la fenêtre tient en hauteur.
+        live_scroll = QScrollArea()
+        live_scroll.setWidgetResizable(True)
+        live_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        live_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        live_scroll.setWidget(self._build_live_column())
+        body.addWidget(live_scroll, 3)
         body.addWidget(self.settings_tabs, 2)
 
         root_layout.addLayout(self._build_buttons())
@@ -537,7 +545,7 @@ class DetectionPanel(QDialog):
         self.preview_label = ClickablePreview()
         self.preview_label.clicked.connect(self.on_preview_clicked)
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_label.setMinimumHeight(200)
+        self.preview_label.setMinimumHeight(160)
         # Taille imposée par la mise en page, pas par l'image :
         # évite que la fenêtre grandisse à chaque rafraîchissement.
         self.preview_label.setSizePolicy(
@@ -1032,6 +1040,7 @@ class DetectionPanel(QDialog):
             self._load_controls(self.snapshot)
             self._set_dirty(False)
             self.history_widget.clear()
+            self._fit_to_screen()
 
         if tab in self.TABS:
             self.settings_tabs.setCurrentIndex(self.TABS.index(tab))
@@ -1039,6 +1048,29 @@ class DetectionPanel(QDialog):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def _fit_to_screen(self):
+        """
+        Taille souhaitée (1150 × 800), réduite à l'espace disponible de
+        l'écran de la fenêtre principale (barre des tâches déduite), et
+        fenêtre gardée entièrement visible.
+        """
+        screen = self.main_window.screen() if hasattr(self.main_window, "screen") else None
+        screen = screen or QGuiApplication.primaryScreen()
+
+        if screen is None:
+            return
+
+        available = screen.availableGeometry()
+        # Marge pour la barre de titre et le cadre de la fenêtre.
+        width = min(1150, available.width() - 20)
+        height = min(800, available.height() - 50)
+        self.resize(max(600, width), max(400, height))
+
+        # Centrée dans l'espace disponible (barre de titre comprise).
+        x = available.left() + (available.width() - self.width()) // 2
+        y = available.top() + (available.height() - self.height() - 30) // 2
+        self.move(max(available.left(), x), max(available.top(), y))
 
     def current_tab(self):
         return self.TABS[self.settings_tabs.currentIndex()]

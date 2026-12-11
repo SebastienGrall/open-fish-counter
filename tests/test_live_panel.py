@@ -11,6 +11,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import QCoreApplication, QEvent
 from PySide6.QtWidgets import QApplication
 from test_camera_image_controls import CAPABILITIES
 
@@ -92,10 +93,35 @@ class FakeMainWindow:
         self.saved += 1
 
 
+CREATED = []
+
+
+@pytest.fixture(autouse=True)
+def destroy_panels(app):
+    """
+    Détruit explicitement les fenêtres après chaque test : laissées au
+    ramasse-miettes, la fenêtre et son parent (référence circulaire)
+    peuvent être libérés dans le désordre et faire planter Python à la
+    fermeture.
+    """
+    yield
+
+    while CREATED:
+        window, panel = CREATED.pop()
+        panel.dirty = False
+        panel.hide()
+        panel.main_window = None
+        panel.deleteLater()
+        window.widget.deleteLater()
+
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
 def make_panel():
     window = FakeMainWindow()
     panel = DetectionPanel(window.widget)
     panel.main_window = window
+    CREATED.append((window, panel))
     return window, panel
 
 

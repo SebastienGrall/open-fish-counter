@@ -3,7 +3,8 @@
 # qu'à ruff et pytest (installés via requirements-dev.txt).
 
 [tool.ruff]
-target-version = "py312"
+# Python 3.11 : version de Debian 12 sur les postes de station.
+target-version = "py311"
 line-length = 100
 extend-exclude = ["build", "dist", "packaging"]
 
