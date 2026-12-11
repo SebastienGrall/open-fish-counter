@@ -41,7 +41,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-
 COLOR_LEVEL = QColor(40, 110, 200)
 COLOR_TRIGGER = QColor(220, 40, 40)
 COLOR_THRESHOLD = QColor(240, 140, 0)
@@ -118,9 +117,7 @@ class MotionHistoryWidget(QWidget):
         rejected,
         seconds_shown,
     ):
-        self.samples.append(
-            (level, threshold, triggered, event_active, rejected)
-        )
+        self.samples.append((level, threshold, triggered, event_active, rejected))
         self.seconds_shown = seconds_shown
         self.update()
 
@@ -144,11 +141,14 @@ class MotionHistoryWidget(QWidget):
         thresholds = [s[1] for s in self.samples]
 
         # Échelle : on garde toujours le seuil bien visible.
-        top = max(
-            max(levels),
-            max(thresholds) * 2,
-            1.0,
-        ) * 1.1
+        top = (
+            max(
+                max(levels),
+                max(thresholds) * 2,
+                1.0,
+            )
+            * 1.1
+        )
 
         step = rect.width() / max(1, self.capacity - 1)
         offset = self.capacity - len(self.samples)
@@ -157,9 +157,7 @@ class MotionHistoryWidget(QWidget):
             return rect.left() + (offset + index) * step
 
         def y_at(value):
-            return rect.bottom() - (
-                min(value, top) / top * rect.height()
-            )
+            return rect.bottom() - (min(value, top) / top * rect.height())
 
         # Bandes d'arrière-plan.
         for index, sample in enumerate(self.samples):
@@ -187,8 +185,7 @@ class MotionHistoryWidget(QWidget):
         for value in (0.0, top / 2, top):
             painter.drawText(
                 QRectF(0, y_at(value) - 7, 30, 14),
-                Qt.AlignmentFlag.AlignRight
-                | Qt.AlignmentFlag.AlignVCenter,
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                 f"{value:.0f}" if top >= 10 else f"{value:.1f}",
             )
 
@@ -312,11 +309,7 @@ class ThresholdGauge(QWidget):
 
         fill_width = min(1.0, self.value / maximum) * rect.width()
         active = self.threshold > 0
-        color = (
-            self.above_color
-            if active and self.value >= self.threshold
-            else self.below_color
-        )
+        color = self.above_color if active and self.value >= self.threshold else self.below_color
 
         painter.fillRect(
             QRectF(rect.left(), rect.top(), fill_width, rect.height()),
@@ -328,10 +321,14 @@ class ThresholdGauge(QWidget):
         painter.drawRect(rect)
 
         if active:
-            x = rect.left() + min(
-                1.0,
-                self.threshold / maximum,
-            ) * rect.width()
+            x = (
+                rect.left()
+                + min(
+                    1.0,
+                    self.threshold / maximum,
+                )
+                * rect.width()
+            )
             painter.setPen(QPen(COLOR_THRESHOLD, 3))
             painter.drawLine(
                 int(x),
@@ -353,8 +350,7 @@ class ThresholdGauge(QWidget):
         painter.setPen(self.palette().text().color())
         painter.drawText(
             rect.adjusted(6, 0, -6, 0),
-            Qt.AlignmentFlag.AlignVCenter
-            | Qt.AlignmentFlag.AlignLeft,
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             text,
         )
 
@@ -373,9 +369,7 @@ class DetectionPanel(QDialog):
         self.dirty = False
         self.frame_counter = 0
 
-        self.setWindowTitle(
-            "Réglage de la détection (en direct)"
-        )
+        self.setWindowTitle("Réglage de la détection (en direct)")
         self.setModal(False)
         self.resize(1150, 780)
 
@@ -496,26 +490,17 @@ class DetectionPanel(QDialog):
         preview_group = QGroupBox("Masque de détection")
         preview_layout = QVBoxLayout(preview_group)
 
-        self.preview_checkbox = QCheckBox(
-            "Afficher le masque"
-        )
+        self.preview_checkbox = QCheckBox("Afficher le masque")
         self.preview_checkbox.setChecked(True)
         preview_layout.addWidget(self.preview_checkbox)
 
         self.preview_label = ClickablePreview()
-        self.preview_label.setCursor(
-            Qt.CursorShape.PointingHandCursor
-        )
+        self.preview_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.preview_label.setToolTip(
-            "Cliquer sur une cellule pour la sélectionner et "
-            "régler son seuil."
+            "Cliquer sur une cellule pour la sélectionner et régler son seuil."
         )
-        self.preview_label.clicked.connect(
-            self.on_preview_clicked
-        )
-        self.preview_label.setAlignment(
-            Qt.AlignmentFlag.AlignCenter
-        )
+        self.preview_label.clicked.connect(self.on_preview_clicked)
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(200)
         # Taille imposée par la mise en page, pas par l'image :
         # évite que la fenêtre grandisse à chaque rafraîchissement.
@@ -700,8 +685,7 @@ class DetectionPanel(QDialog):
         self.required_frames_spinbox = self._int_spinbox(
             1,
             100,
-            "Nombre d'images consécutives avec mouvement "
-            "nécessaires pour confirmer un événement.",
+            "Nombre d'images consécutives avec mouvement nécessaires pour confirmer un événement.",
         )
         trigger_layout.addRow(
             "Images de confirmation :",
@@ -713,8 +697,7 @@ class DetectionPanel(QDialog):
             60.0,
             1,
             0.1,
-            "Durée sans mouvement avant de terminer l'événement "
-            "et fermer la vidéo.",
+            "Durée sans mouvement avant de terminer l'événement et fermer la vidéo.",
             suffix=" s",
         )
         trigger_layout.addRow(
@@ -757,8 +740,7 @@ class DetectionPanel(QDialog):
 
         self.cell_enabled_checkbox = QCheckBox("Activée")
         self.cell_enabled_checkbox.setToolTip(
-            "Une cellule désactivée ne déclenche jamais "
-            "(surface de l'eau, reflet fixe...)."
+            "Une cellule désactivée ne déclenche jamais (surface de l'eau, reflet fixe...)."
         )
 
         self.cell_threshold_spinbox = self._int_spinbox(
@@ -786,9 +768,7 @@ class DetectionPanel(QDialog):
         )
         self.all_cells_threshold_spinbox.setValue(1)
 
-        self.apply_all_cells_button = QPushButton(
-            "Appliquer à toutes les cellules actives"
-        )
+        self.apply_all_cells_button = QPushButton("Appliquer à toutes les cellules actives")
 
         cells_row = QHBoxLayout()
         cells_row.addWidget(self.all_cells_threshold_spinbox)
@@ -800,16 +780,12 @@ class DetectionPanel(QDialog):
 
         # La colonne garde toujours la largeur de ses champs.
         scroll.setMinimumWidth(
-            content.sizeHint().width()
-            + scroll.verticalScrollBar().sizeHint().width()
-            + 4
+            content.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 4
         )
 
         # Connexions ----------------------------------------------
         for combo in (self.mode_combo, self.polarity_combo):
-            combo.currentIndexChanged.connect(
-                self.on_setting_changed
-            )
+            combo.currentIndexChanged.connect(self.on_setting_changed)
 
         for spinbox in (
             self.pixel_threshold_spinbox,
@@ -822,23 +798,13 @@ class DetectionPanel(QDialog):
             self.no_motion_delay_spinbox,
             self.pre_event_spinbox,
         ):
-            spinbox.valueChanged.connect(
-                self.on_setting_changed
-            )
+            spinbox.valueChanged.connect(self.on_setting_changed)
 
-        self.cell_enabled_checkbox.toggled.connect(
-            self.on_cell_changed
-        )
-        self.cell_threshold_spinbox.valueChanged.connect(
-            self.on_cell_changed
-        )
+        self.cell_enabled_checkbox.toggled.connect(self.on_cell_changed)
+        self.cell_threshold_spinbox.valueChanged.connect(self.on_cell_changed)
 
-        self.relearn_button.clicked.connect(
-            self.relearn_background
-        )
-        self.apply_all_cells_button.clicked.connect(
-            self.apply_threshold_to_all_cells
-        )
+        self.relearn_button.clicked.connect(self.relearn_background)
+        self.apply_all_cells_button.clicked.connect(self.apply_threshold_to_all_cells)
 
         return scroll
 
@@ -846,14 +812,10 @@ class DetectionPanel(QDialog):
         layout = QHBoxLayout()
 
         self.dirty_label = QLabel("")
-        self.dirty_label.setStyleSheet(
-            "color: #b06000; font-weight: bold;"
-        )
+        self.dirty_label.setStyleSheet("color: #b06000; font-weight: bold;")
         layout.addWidget(self.dirty_label, 1)
 
-        self.revert_button = QPushButton(
-            "Annuler les modifications"
-        )
+        self.revert_button = QPushButton("Annuler les modifications")
         self.save_button = QPushButton("Enregistrer")
         self.save_button.setDefault(True)
         close_button = QPushButton("Fermer")
@@ -938,9 +900,7 @@ class DetectionPanel(QDialog):
 
         return {
             "detector": window.motion_detector.get_settings(),
-            "required_motion_frames": (
-                window.required_motion_frames
-            ),
+            "required_motion_frames": (window.required_motion_frames),
             "no_motion_delay": window.no_motion_delay,
             "pre_event_seconds": window.pre_event_seconds,
             "cells": copy.deepcopy(window.video_widget.cells),
@@ -966,44 +926,22 @@ class DetectionPanel(QDialog):
         for widget in widgets:
             widget.blockSignals(True)
 
-        self.mode_combo.setCurrentIndex(
-            max(0, self.mode_combo.findData(detector["mode"]))
-        )
+        self.mode_combo.setCurrentIndex(max(0, self.mode_combo.findData(detector["mode"])))
         self.polarity_combo.setCurrentIndex(
             max(
                 0,
-                self.polarity_combo.findData(
-                    detector["object_polarity"]
-                ),
+                self.polarity_combo.findData(detector["object_polarity"]),
             )
         )
-        self.pixel_threshold_spinbox.setValue(
-            int(detector["pixel_threshold"])
-        )
-        self.background_history_spinbox.setValue(
-            int(detector["background_history"])
-        )
-        self.background_threshold_spinbox.setValue(
-            float(detector["background_threshold"])
-        )
-        self.min_area_spinbox.setValue(
-            int(detector["min_blob_area"])
-        )
-        self.min_solidity_spinbox.setValue(
-            float(detector["min_blob_solidity"])
-        )
-        self.global_limit_spinbox.setValue(
-            float(detector["global_change_limit"])
-        )
-        self.required_frames_spinbox.setValue(
-            int(state["required_motion_frames"])
-        )
-        self.no_motion_delay_spinbox.setValue(
-            float(state["no_motion_delay"])
-        )
-        self.pre_event_spinbox.setValue(
-            float(state["pre_event_seconds"])
-        )
+        self.pixel_threshold_spinbox.setValue(int(detector["pixel_threshold"]))
+        self.background_history_spinbox.setValue(int(detector["background_history"]))
+        self.background_threshold_spinbox.setValue(float(detector["background_threshold"]))
+        self.min_area_spinbox.setValue(int(detector["min_blob_area"]))
+        self.min_solidity_spinbox.setValue(float(detector["min_blob_solidity"]))
+        self.global_limit_spinbox.setValue(float(detector["global_change_limit"]))
+        self.required_frames_spinbox.setValue(int(state["required_motion_frames"]))
+        self.no_motion_delay_spinbox.setValue(float(state["no_motion_delay"]))
+        self.pre_event_spinbox.setValue(float(state["pre_event_seconds"]))
 
         for widget in widgets:
             widget.blockSignals(False)
@@ -1013,9 +951,7 @@ class DetectionPanel(QDialog):
 
     def _set_dirty(self, dirty):
         self.dirty = dirty
-        self.dirty_label.setText(
-            "Modifications non enregistrées" if dirty else ""
-        )
+        self.dirty_label.setText("Modifications non enregistrées" if dirty else "")
         self.revert_button.setEnabled(dirty)
 
     def on_setting_changed(self, *_):
@@ -1024,37 +960,19 @@ class DetectionPanel(QDialog):
         window.motion_detector.apply_settings(
             {
                 "mode": self.mode_combo.currentData(),
-                "object_polarity": (
-                    self.polarity_combo.currentData()
-                ),
-                "pixel_threshold": (
-                    self.pixel_threshold_spinbox.value()
-                ),
-                "background_history": (
-                    self.background_history_spinbox.value()
-                ),
-                "background_threshold": (
-                    self.background_threshold_spinbox.value()
-                ),
+                "object_polarity": (self.polarity_combo.currentData()),
+                "pixel_threshold": (self.pixel_threshold_spinbox.value()),
+                "background_history": (self.background_history_spinbox.value()),
+                "background_threshold": (self.background_threshold_spinbox.value()),
                 "min_blob_area": self.min_area_spinbox.value(),
-                "min_blob_solidity": (
-                    self.min_solidity_spinbox.value()
-                ),
-                "global_change_limit": (
-                    self.global_limit_spinbox.value()
-                ),
+                "min_blob_solidity": (self.min_solidity_spinbox.value()),
+                "global_change_limit": (self.global_limit_spinbox.value()),
             }
         )
 
-        window.required_motion_frames = (
-            self.required_frames_spinbox.value()
-        )
-        window.no_motion_delay = (
-            self.no_motion_delay_spinbox.value()
-        )
-        self._set_pre_event_seconds(
-            self.pre_event_spinbox.value()
-        )
+        window.required_motion_frames = self.required_frames_spinbox.value()
+        window.no_motion_delay = self.no_motion_delay_spinbox.value()
+        self._set_pre_event_seconds(self.pre_event_spinbox.value())
 
         self._update_field_states()
         self._set_dirty(True)
@@ -1073,9 +991,7 @@ class DetectionPanel(QDialog):
 
         self.pixel_threshold_spinbox.setEnabled(uses_difference)
         self.background_history_spinbox.setEnabled(uses_background)
-        self.background_threshold_spinbox.setEnabled(
-            uses_background
-        )
+        self.background_threshold_spinbox.setEnabled(uses_background)
         self.relearn_button.setEnabled(uses_background)
 
     def on_preview_clicked(self, x_ratio, y_ratio):
@@ -1086,9 +1002,7 @@ class DetectionPanel(QDialog):
 
         # Passe par la fenêtre principale : sa sélection et son
         # panneau latéral restent synchronisés.
-        self.main_window.on_cell_selected(
-            row * detector.grid_cols + col
-        )
+        self.main_window.on_cell_selected(row * detector.grid_cols + col)
 
         if self.last_frame is not None:
             self._update_preview(
@@ -1100,29 +1014,19 @@ class DetectionPanel(QDialog):
         """Affiche la cellule sélectionnée et ses réglages."""
         window = self.main_window
         cell_id = window.current_cell
-        cell = (
-            window.video_widget.cells.get(cell_id)
-            if cell_id is not None
-            else None
-        )
+        cell = window.video_widget.cells.get(cell_id) if cell_id is not None else None
 
         self.cell_enabled_checkbox.blockSignals(True)
         self.cell_threshold_spinbox.blockSignals(True)
 
         if cell is None:
-            self.selected_cell_label.setText(
-                "aucune (cliquer sur le masque)"
-            )
+            self.selected_cell_label.setText("aucune (cliquer sur le masque)")
             self.cell_enabled_checkbox.setChecked(False)
             self.cell_threshold_spinbox.setValue(0)
         else:
             self.selected_cell_label.setText(str(cell_id))
-            self.cell_enabled_checkbox.setChecked(
-                bool(cell["enabled"])
-            )
-            self.cell_threshold_spinbox.setValue(
-                int(cell["threshold"])
-            )
+            self.cell_enabled_checkbox.setChecked(bool(cell["enabled"]))
+            self.cell_threshold_spinbox.setValue(int(cell["threshold"]))
 
         self.cell_enabled_checkbox.blockSignals(False)
         self.cell_threshold_spinbox.blockSignals(False)
@@ -1173,8 +1077,7 @@ class DetectionPanel(QDialog):
     def save(self):
         self.main_window.save_grid_config()
         self.main_window.logger.info(
-            "Réglages de détection enregistrés : %s | "
-            "confirmation=%d | délai=%.1f s",
+            "Réglages de détection enregistrés : %s | confirmation=%d | délai=%.1f s",
             self.main_window.motion_detector.get_settings(),
             self.main_window.required_motion_frames,
             self.main_window.no_motion_delay,
@@ -1191,9 +1094,7 @@ class DetectionPanel(QDialog):
         state = self.snapshot
 
         window.motion_detector.apply_settings(state["detector"])
-        window.required_motion_frames = (
-            state["required_motion_frames"]
-        )
+        window.required_motion_frames = state["required_motion_frames"]
         window.no_motion_delay = state["no_motion_delay"]
         self._set_pre_event_seconds(state["pre_event_seconds"])
         window.video_widget.cells = copy.deepcopy(state["cells"])
@@ -1214,8 +1115,7 @@ class DetectionPanel(QDialog):
             answer = QMessageBox.question(
                 self,
                 "Modifications non enregistrées",
-                "Les réglages de détection ont été modifiés.\n"
-                "Voulez-vous les enregistrer ?",
+                "Les réglages de détection ont été modifiés.\nVoulez-vous les enregistrer ?",
                 QMessageBox.StandardButton.Save
                 | QMessageBox.StandardButton.Discard
                 | QMessageBox.StandardButton.Cancel,
@@ -1260,11 +1160,7 @@ class DetectionPanel(QDialog):
         self.frame_counter += 1
         self.last_frame = frame
 
-        enabled_cells = [
-            cell_id
-            for cell_id, cell in cells.items()
-            if cell["enabled"]
-        ]
+        enabled_cells = [cell_id for cell_id, cell in cells.items() if cell["enabled"]]
 
         best_cell = None
         best_level = 0.0
@@ -1277,16 +1173,12 @@ class DetectionPanel(QDialog):
                 best_level = level
 
         if enabled_cells:
-            lowest_threshold = min(
-                cells[cell_id]["threshold"]
-                for cell_id in enabled_cells
-            )
+            lowest_threshold = min(cells[cell_id]["threshold"] for cell_id in enabled_cells)
         else:
             lowest_threshold = 0
 
         triggered = any(
-            motion_levels.get(cell_id, 0.0)
-            >= cells[cell_id]["threshold"]
+            motion_levels.get(cell_id, 0.0) >= cells[cell_id]["threshold"]
             for cell_id in enabled_cells
         )
 
@@ -1302,20 +1194,12 @@ class DetectionPanel(QDialog):
             seconds_shown=capacity / fps,
         )
 
-        best_threshold = (
-            cells[best_cell]["threshold"]
-            if best_cell is not None
-            else 0
-        )
+        best_threshold = cells[best_cell]["threshold"] if best_cell is not None else 0
 
         self.cell_gauge.set_values(
             best_level,
             best_threshold,
-            note=(
-                f"cellule {best_cell}"
-                if best_cell is not None
-                else ""
-            ),
+            note=(f"cellule {best_cell}" if best_cell is not None else ""),
         )
 
         self.global_gauge.set_values(
@@ -1335,8 +1219,7 @@ class DetectionPanel(QDialog):
         )
 
         self.objects_label.setText(
-            f"Objets conservés : {stats['kept_count']} "
-            f"sur {stats['blob_count']} candidats"
+            f"Objets conservés : {stats['kept_count']} sur {stats['blob_count']} candidats"
         )
 
         self._update_state_label(triggered)
@@ -1351,15 +1234,10 @@ class DetectionPanel(QDialog):
         else:
             self.learning_label.setText("")
 
-        self.cells_summary_label.setText(
-            self._cells_summary(cells, enabled_cells)
-        )
+        self.cells_summary_label.setText(self._cells_summary(cells, enabled_cells))
 
         # L'aperçu est plus coûteux : une image sur trois suffit.
-        if (
-            self.preview_checkbox.isChecked()
-            and self.frame_counter % 3 == 0
-        ):
+        if self.preview_checkbox.isChecked() and self.frame_counter % 3 == 0:
             self._update_preview(frame, cells)
 
     def _update_state_label(self, triggered):
@@ -1383,31 +1261,21 @@ class DetectionPanel(QDialog):
             text += "  –  enregistrement désactivé"
 
         self.state_label.setText(text)
-        self.state_label.setStyleSheet(
-            f"font-weight: bold; color: {color};"
-        )
+        self.state_label.setStyleSheet(f"font-weight: bold; color: {color};")
 
     @staticmethod
     def _cells_summary(cells, enabled_cells):
         if not enabled_cells:
             return "Aucune cellule active."
 
-        thresholds = sorted(
-            {cells[c]["threshold"] for c in enabled_cells}
-        )
+        thresholds = sorted({cells[c]["threshold"] for c in enabled_cells})
 
         if len(thresholds) == 1:
             threshold_text = f"seuil {thresholds[0]} %"
         else:
-            threshold_text = (
-                f"seuils de {thresholds[0]} à "
-                f"{thresholds[-1]} %"
-            )
+            threshold_text = f"seuils de {thresholds[0]} à {thresholds[-1]} %"
 
-        return (
-            f"{len(enabled_cells)} cellules actives sur "
-            f"{len(cells)}, {threshold_text}."
-        )
+        return f"{len(enabled_cells)} cellules actives sur {len(cells)}, {threshold_text}."
 
     def _update_preview(self, frame, cells):
         detector = self.main_window.motion_detector

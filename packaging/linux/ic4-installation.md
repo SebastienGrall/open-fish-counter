@@ -154,7 +154,7 @@ python -c "import imagingcontrol4; print('IC4 importé avec succès')"
 Avec l’environnement virtuel activé :
 
 ```bash
-python tests/test_ic4_camera.py
+python tools/list_ic4_cameras.py
 ```
 
 La caméra DMK doit apparaître avec :
@@ -198,7 +198,7 @@ Si cette commande ne renvoie rien, aucune dépendance directe n’est signalée 
 Pour exécuter explicitement le test avec le chemin GenTL :
 
 ```bash
-GENICAM_GENTL64_PATH=/usr/lib/x86_64-linux-gnu/gentl/tis python tests/test_ic4_camera.py
+GENICAM_GENTL64_PATH=/usr/lib/x86_64-linux-gnu/gentl/tis python tools/list_ic4_cameras.py
 ```
 
 ## Diagnostic réseau

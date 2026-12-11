@@ -222,7 +222,7 @@ python -c "import imagingcontrol4; print('IC4 importé avec succès')"
 ### Énumération des caméras
 
 ```bash
-python tests/test_ic4_camera.py
+python tools/list_ic4_cameras.py
 ```
 
 Exemple de sortie :
@@ -237,7 +237,7 @@ Une même caméra peut apparaître plusieurs fois si elle est découverte par pl
 ### Test du flux
 
 ```bash
-python tests/test_ic4_stream.py --serial 09620068
+python tools/check_ic4_stream.py --serial 09620068
 ```
 
 La touche `Q` ou `Échap` ferme la fenêtre de test.
@@ -245,7 +245,7 @@ La touche `Q` ou `Échap` ferme la fenêtre de test.
 Pour forcer explicitement le chemin GenTL :
 
 ```bash
-GENICAM_GENTL64_PATH=/usr/lib/x86_64-linux-gnu/gentl/tis python tests/test_ic4_stream.py --serial 09620068
+GENICAM_GENTL64_PATH=/usr/lib/x86_64-linux-gnu/gentl/tis python tools/check_ic4_stream.py --serial 09620068
 ```
 
 ## 8. Caméra détectée mais inaccessible
@@ -386,7 +386,7 @@ ping -c 4 ADRESSE_IP_CAMERA
 
 ```bash
 nmcli radio wifi off
-python tests/test_ic4_stream.py --serial NUMERO_DE_SERIE
+python tools/check_ic4_stream.py --serial NUMERO_DE_SERIE
 nmcli radio wifi on
 ```
 

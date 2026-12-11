@@ -10,9 +10,9 @@ Ce script :
 - ferme proprement le flux avec Q ou Echap.
 
 Exemples :
-    python tests/test_ic4_stream.py
-    python tests/test_ic4_stream.py --serial 09620071
-    python tests/test_ic4_stream.py --timeout 2000
+    python tools/check_ic4_stream.py
+    python tools/check_ic4_stream.py --serial 09620071
+    python tools/check_ic4_stream.py --timeout 2000
 """
 
 from __future__ import annotations
@@ -31,7 +31,10 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--serial",
-        help="Numero de serie de la camera a ouvrir. Sans cette option, la premiere camera unique est utilisee.",
+        help=(
+            "Numero de serie de la camera a ouvrir. Sans cette option, "
+            "la premiere camera unique est utilisee."
+        ),
     )
     parser.add_argument(
         "--timeout",
@@ -54,9 +57,7 @@ def unique_devices_by_serial() -> list[ic4.DeviceInfo]:
     return list(unique_devices.values())
 
 
-def select_device(
-    devices: list[ic4.DeviceInfo], requested_serial: str | None
-) -> ic4.DeviceInfo:
+def select_device(devices: list[ic4.DeviceInfo], requested_serial: str | None) -> ic4.DeviceInfo:
     if not devices:
         raise RuntimeError("Aucune camera IC4 detectee.")
 
@@ -66,8 +67,7 @@ def select_device(
                 return device
         available = ", ".join(str(device.serial) for device in devices)
         raise RuntimeError(
-            f"Camera de serie {requested_serial} introuvable. "
-            f"Series disponibles : {available}"
+            f"Camera de serie {requested_serial} introuvable. Series disponibles : {available}"
         )
 
     return devices[0]

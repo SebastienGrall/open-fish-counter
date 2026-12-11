@@ -6,23 +6,17 @@ from logging_utils.log_manager import (
     get_logger,
 )
 
+
 def get_default_recordings_directory():
     home_directory = Path.home()
 
-    videos_directory = (
-        home_directory / "Videos"
-    )
+    videos_directory = home_directory / "Videos"
 
     if videos_directory.exists():
-        return str(
-            videos_directory
-            / "OpenFishCounter"
-        )
+        return str(videos_directory / "OpenFishCounter")
 
-    return str(
-        home_directory
-        / "OpenFishCounter"
-    )
+    return str(home_directory / "OpenFishCounter")
+
 
 DEFAULT_CONFIG = {
     "station": {
@@ -72,9 +66,7 @@ class ConfigManager:
     def __init__(self, config_path):
         self.config_path = Path(config_path)
         self.config = deepcopy(DEFAULT_CONFIG)
-        self.logger = get_logger(
-            "config"
-        )
+        self.logger = get_logger("config")
 
     def load(self):
         """
@@ -86,10 +78,7 @@ class ConfigManager:
         self.config = deepcopy(DEFAULT_CONFIG)
 
         if not self.config_path.exists():
-            print(
-                "Aucune configuration existante, "
-                "utilisation des valeurs par défaut."
-            )
+            print("Aucune configuration existante, utilisation des valeurs par défaut.")
 
             return deepcopy(self.config)
 
@@ -111,16 +100,10 @@ class ConfigManager:
             )
 
         except json.JSONDecodeError as error:
-            print(
-                "Le fichier de configuration contient "
-                f"un JSON invalide : {error}"
-            )
+            print(f"Le fichier de configuration contient un JSON invalide : {error}")
 
         except OSError as error:
-            print(
-                "Impossible de lire la configuration : "
-                f"{error}"
-            )
+            print(f"Impossible de lire la configuration : {error}")
 
         return deepcopy(self.config)
 
@@ -138,9 +121,7 @@ class ConfigManager:
             exist_ok=True,
         )
 
-        temporary_path = self.config_path.with_suffix(
-            ".json.tmp"
-        )
+        temporary_path = self.config_path.with_suffix(".json.tmp")
 
         try:
             with temporary_path.open(
@@ -154,9 +135,7 @@ class ConfigManager:
                     ensure_ascii=False,
                 )
 
-            temporary_path.replace(
-                self.config_path
-            )
+            temporary_path.replace(self.config_path)
 
             self.logger.info(
                 "Configuration sauvegardée dans : %s",
@@ -166,10 +145,7 @@ class ConfigManager:
             return True
 
         except OSError as error:
-            print(
-                "Impossible de sauvegarder "
-                f"la configuration : {error}"
-            )
+            print(f"Impossible de sauvegarder la configuration : {error}")
 
             return False
 

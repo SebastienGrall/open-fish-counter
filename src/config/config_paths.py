@@ -4,7 +4,6 @@ import shutil
 import sys
 from pathlib import Path
 
-
 APPLICATION_DIRECTORY_NAME = "OpenFishCounter"
 LINUX_APPLICATION_DIRECTORY_NAME = "open-fish-counter"
 CONFIG_FILENAME = "grid_config.json"
@@ -25,38 +24,19 @@ def get_user_config_directory():
     system_name = platform.system()
 
     if system_name == "Windows":
-        local_app_data = os.environ.get(
-            "LOCALAPPDATA"
-        )
+        local_app_data = os.environ.get("LOCALAPPDATA")
 
         if local_app_data:
-            return (
-                Path(local_app_data)
-                / APPLICATION_DIRECTORY_NAME
-            )
+            return Path(local_app_data) / APPLICATION_DIRECTORY_NAME
 
-        return (
-            Path.home()
-            / "AppData"
-            / "Local"
-            / APPLICATION_DIRECTORY_NAME
-        )
+        return Path.home() / "AppData" / "Local" / APPLICATION_DIRECTORY_NAME
 
-    xdg_config_home = os.environ.get(
-        "XDG_CONFIG_HOME"
-    )
+    xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
 
     if xdg_config_home:
-        return (
-            Path(xdg_config_home).expanduser()
-            / LINUX_APPLICATION_DIRECTORY_NAME
-        )
+        return Path(xdg_config_home).expanduser() / LINUX_APPLICATION_DIRECTORY_NAME
 
-    return (
-        Path.home()
-        / ".config"
-        / LINUX_APPLICATION_DIRECTORY_NAME
-    )
+    return Path.home() / ".config" / LINUX_APPLICATION_DIRECTORY_NAME
 
 
 def get_user_config_file():
@@ -64,10 +44,7 @@ def get_user_config_file():
     Retourne le chemin du fichier de configuration
     propre à l'utilisateur.
     """
-    return (
-        get_user_config_directory()
-        / CONFIG_FILENAME
-    )
+    return get_user_config_directory() / CONFIG_FILENAME
 
 
 def get_source_project_root():
@@ -77,12 +54,7 @@ def get_source_project_root():
     Ce chemin est utilisé uniquement pour rechercher
     l'ancienne configuration du dépôt.
     """
-    return (
-        Path(__file__).resolve()
-        .parent
-        .parent
-        .parent
-    )
+    return Path(__file__).resolve().parent.parent.parent
 
 
 def get_packaged_application_directory():
@@ -90,11 +62,7 @@ def get_packaged_application_directory():
     Retourne le dossier de l'exécutable lorsque
     l'application est construite avec PyInstaller.
     """
-    return (
-        Path(sys.executable)
-        .resolve()
-        .parent
-    )
+    return Path(sys.executable).resolve().parent
 
 
 def get_legacy_config_candidates():
@@ -112,33 +80,18 @@ def get_legacy_config_candidates():
         "frozen",
         False,
     ):
-        application_directory = (
-            get_packaged_application_directory()
-        )
+        application_directory = get_packaged_application_directory()
 
         candidates.extend(
             [
-                (
-                    application_directory
-                    / "data"
-                    / CONFIG_FILENAME
-                ),
-                (
-                    application_directory
-                    / CONFIG_FILENAME
-                ),
+                (application_directory / "data" / CONFIG_FILENAME),
+                (application_directory / CONFIG_FILENAME),
             ]
         )
 
-    source_project_root = (
-        get_source_project_root()
-    )
+    source_project_root = get_source_project_root()
 
-    candidates.append(
-        source_project_root
-        / "data"
-        / CONFIG_FILENAME
-    )
+    candidates.append(source_project_root / "data" / CONFIG_FILENAME)
 
     return candidates
 
@@ -156,9 +109,7 @@ def prepare_user_config_file():
     Renvoie :
         tuple(Path, str)
     """
-    user_config_file = (
-        get_user_config_file()
-    )
+    user_config_file = get_user_config_file()
 
     user_config_file.parent.mkdir(
         parents=True,
@@ -171,9 +122,7 @@ def prepare_user_config_file():
             "existing",
         )
 
-    for legacy_config_file in (
-        get_legacy_config_candidates()
-    ):
+    for legacy_config_file in get_legacy_config_candidates():
         if not legacy_config_file.is_file():
             continue
 

@@ -1,8 +1,7 @@
+import cv2
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QLabel
-
-import cv2
 
 
 class VideoWidget(QLabel):
@@ -28,11 +27,10 @@ class VideoWidget(QLabel):
         self.displayed_image_height = 0
         self.displayed_image_x = 0
         self.displayed_image_y = 0
-        
+
         self.cells = {}
 
         for cell_id in range(self.grid_rows * self.grid_cols):
-
             self.cells[cell_id] = {
                 "enabled": True,
                 "threshold": 10,
@@ -66,20 +64,16 @@ class VideoWidget(QLabel):
 
             for row in range(self.grid_rows):
                 for col in range(self.grid_cols):
-                    cell_id = (
-                        row * self.grid_cols + col
-                    )
+                    cell_id = row * self.grid_cols + col
 
                     cell = self.cells[cell_id]
 
                     if not cell["enabled"]:
                         continue
 
-                    motion_percentage = (
-                        self.motion_levels.get(
-                            cell_id,
-                            0.0,
-                        )
+                    motion_percentage = self.motion_levels.get(
+                        cell_id,
+                        0.0,
                     )
 
                     threshold = cell["threshold"]
@@ -87,25 +81,13 @@ class VideoWidget(QLabel):
                     if motion_percentage < threshold:
                         continue
 
-                    x1 = (
-                        col * width
-                        // self.grid_cols
-                    )
+                    x1 = col * width // self.grid_cols
 
-                    x2 = (
-                        (col + 1) * width
-                        // self.grid_cols
-                    )
+                    x2 = (col + 1) * width // self.grid_cols
 
-                    y1 = (
-                        row * height
-                        // self.grid_rows
-                    )
+                    y1 = row * height // self.grid_rows
 
-                    y2 = (
-                        (row + 1) * height
-                        // self.grid_rows
-                    )
+                    y2 = (row + 1) * height // self.grid_rows
 
                     cv2.rectangle(
                         motion_overlay,
@@ -130,13 +112,8 @@ class VideoWidget(QLabel):
 
         if self.display_mode == "full":
             # Lignes verticales
-            for col in range(
-                self.grid_cols + 1
-            ):
-                x = (
-                    col * width
-                    // self.grid_cols
-                )
+            for col in range(self.grid_cols + 1):
+                x = col * width // self.grid_cols
 
                 cv2.line(
                     frame,
@@ -147,13 +124,8 @@ class VideoWidget(QLabel):
                 )
 
             # Lignes horizontales
-            for row in range(
-                self.grid_rows + 1
-            ):
-                y = (
-                    row * height
-                    // self.grid_rows
-                )
+            for row in range(self.grid_rows + 1):
+                y = row * height // self.grid_rows
 
                 cv2.line(
                     frame,
@@ -167,39 +139,18 @@ class VideoWidget(QLabel):
         # Cellule sélectionnée en rouge
         # -------------------------------------------------
 
-        if (
-            self.display_mode == "full"
-            and self.selected_cell is not None
-        ):
-            row = (
-                self.selected_cell
-                // self.grid_cols
-            )
+        if self.display_mode == "full" and self.selected_cell is not None:
+            row = self.selected_cell // self.grid_cols
 
-            col = (
-                self.selected_cell
-                % self.grid_cols
-            )
+            col = self.selected_cell % self.grid_cols
 
-            x1 = (
-                col * width
-                // self.grid_cols
-            )
+            x1 = col * width // self.grid_cols
 
-            x2 = (
-                (col + 1) * width
-                // self.grid_cols
-            )
+            x2 = (col + 1) * width // self.grid_cols
 
-            y1 = (
-                row * height
-                // self.grid_rows
-            )
+            y1 = row * height // self.grid_rows
 
-            y2 = (
-                (row + 1) * height
-                // self.grid_rows
-            )
+            y2 = (row + 1) * height // self.grid_rows
 
             selection_overlay = frame.copy()
 
@@ -226,23 +177,12 @@ class VideoWidget(QLabel):
 
         if self.display_mode == "full":
             for row in range(self.grid_rows):
-                for col in range(
-                    self.grid_cols
-                ):
-                    cell_id = (
-                        row * self.grid_cols
-                        + col
-                    )
+                for col in range(self.grid_cols):
+                    cell_id = row * self.grid_cols + col
 
-                    x1 = (
-                        col * width
-                        // self.grid_cols
-                    )
+                    x1 = col * width // self.grid_cols
 
-                    y1 = (
-                        row * height
-                        // self.grid_rows
-                    )
+                    y1 = row * height // self.grid_rows
 
                     if self.cells[cell_id]["enabled"]:
                         text_color = (
@@ -268,11 +208,9 @@ class VideoWidget(QLabel):
                         cv2.LINE_AA,
                     )
 
-                    motion_percentage = (
-                        self.motion_levels.get(
-                            cell_id,
-                            0.0,
-                        )
+                    motion_percentage = self.motion_levels.get(
+                        cell_id,
+                        0.0,
                     )
 
                     cv2.putText(
@@ -301,19 +239,12 @@ class VideoWidget(QLabel):
             QImage.Format.Format_BGR888,
         )
 
-        self.current_pixmap = (
-            QPixmap.fromImage(
-                image.copy()
-            )
-        )
+        self.current_pixmap = QPixmap.fromImage(image.copy())
 
         self.update_displayed_pixmap()
 
     def update_displayed_pixmap(self):
-        if (
-            self.current_pixmap is None
-            or self.current_pixmap.isNull()
-        ):
+        if self.current_pixmap is None or self.current_pixmap.isNull():
             return
 
         scaled_pixmap = self.current_pixmap.scaled(
@@ -322,25 +253,15 @@ class VideoWidget(QLabel):
             Qt.TransformationMode.SmoothTransformation,
         )
 
-        self.displayed_image_width = (
-            scaled_pixmap.width()
-        )
+        self.displayed_image_width = scaled_pixmap.width()
 
-        self.displayed_image_height = (
-            scaled_pixmap.height()
-        )
+        self.displayed_image_height = scaled_pixmap.height()
 
         # Le QLabel est centré, donc les éventuelles marges
         # sont réparties de chaque côté.
-        self.displayed_image_x = (
-            self.width()
-            - self.displayed_image_width
-        ) / 2
+        self.displayed_image_x = (self.width() - self.displayed_image_width) / 2
 
-        self.displayed_image_y = (
-            self.height()
-            - self.displayed_image_height
-        ) / 2
+        self.displayed_image_y = (self.height() - self.displayed_image_height) / 2
 
         self.setPixmap(scaled_pixmap)
 
@@ -365,10 +286,7 @@ class VideoWidget(QLabel):
         if self.display_mode != "full":
             return
 
-        if (
-            self.displayed_image_width <= 0
-            or self.displayed_image_height <= 0
-        ):
+        if self.displayed_image_width <= 0 or self.displayed_image_height <= 0:
             return
 
         mouse_x = event.position().x()
@@ -376,15 +294,9 @@ class VideoWidget(QLabel):
 
         # Coordonnées du clic par rapport à l'image affichée,
         # et non par rapport au QLabel complet.
-        image_x = (
-            mouse_x
-            - self.displayed_image_x
-        )
+        image_x = mouse_x - self.displayed_image_x
 
-        image_y = (
-            mouse_y
-            - self.displayed_image_y
-        )
+        image_y = mouse_y - self.displayed_image_y
 
         # Ignore les clics dans les marges autour de l'image.
         if (
@@ -396,23 +308,13 @@ class VideoWidget(QLabel):
             return
 
         # Position normalisée dans l'image affichée.
-        x_ratio = (
-            image_x
-            / self.displayed_image_width
-        )
+        x_ratio = image_x / self.displayed_image_width
 
-        y_ratio = (
-            image_y
-            / self.displayed_image_height
-        )
+        y_ratio = image_y / self.displayed_image_height
 
-        col = int(
-            x_ratio * self.grid_cols
-        )
+        col = int(x_ratio * self.grid_cols)
 
-        row = int(
-            y_ratio * self.grid_rows
-        )
+        row = int(y_ratio * self.grid_rows)
 
         col = max(
             0,
@@ -424,13 +326,9 @@ class VideoWidget(QLabel):
             min(row, self.grid_rows - 1),
         )
 
-        self.selected_cell = (
-            row * self.grid_cols + col
-        )
+        self.selected_cell = row * self.grid_cols + col
 
-        self.cell_selected.emit(
-            self.selected_cell
-        )
+        self.cell_selected.emit(self.selected_cell)
 
     def set_camera_message(self, message):
         self.current_pixmap = None

@@ -245,19 +245,50 @@ packaging/linux/deploiement_debian_open_fish_counter.md
 
 ```
 
-## Tests caméra
+## Outils de diagnostic caméra
+
+Les scripts du dossier `tools/` testent le matériel ; ils ne font pas partie des tests automatiques.
+
+Énumérer les webcams OpenCV :
+
+```bash
+python tools/list_opencv_cameras.py
+```
 
 Énumérer les caméras IC4 :
 
 ```bash
-python tests/test_ic4_camera.py
+python tools/list_ic4_cameras.py
 ```
 
 Tester le flux d’une caméra IC4 :
 
 ```bash
-python tests/test_ic4_stream.py --serial NUMERO_DE_SERIE
+python tools/check_ic4_stream.py --serial NUMERO_DE_SERIE
 ```
+
+## Développement
+
+Installer les outils de développement dans l'environnement virtuel (activé) :
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Lancer les tests automatiques (détecteur, configuration, script d'évaluation ; aucune caméra ni vidéo nécessaire) :
+
+```bash
+pytest
+```
+
+Vérifier le code :
+
+```bash
+ruff check .
+ruff check --fix .   # corrige automatiquement ce qui peut l'être
+```
+
+La configuration de ruff et de pytest se trouve dans `pyproject.toml`.
 
 ## Construction Windows
 

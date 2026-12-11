@@ -7,9 +7,6 @@ for i in range(10):
         ret, frame = cap.read()
 
         if ret:
-            print(
-                f"Camera {i} : "
-                f"{frame.shape[1]}x{frame.shape[0]}"
-            )
+            print(f"Camera {i} : {frame.shape[1]}x{frame.shape[0]}")
 
         cap.release()

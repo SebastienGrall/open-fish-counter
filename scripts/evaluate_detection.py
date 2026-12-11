@@ -45,7 +45,7 @@ import numpy as np
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from motion.motion_detector import MotionDetector  # noqa: E402
+from motion.motion_detector import MotionDetector
 
 
 @dataclass(frozen=True)
@@ -70,10 +70,7 @@ class DetectionSettings:
             parts.append(f"pix={self.pixel_threshold}")
 
         if self.mode in ("background", "combined"):
-            parts.append(
-                f"hist={self.background_history} "
-                f"var={self.background_threshold:g}"
-            )
+            parts.append(f"hist={self.background_history} var={self.background_threshold:g}")
 
         parts.append(f"blob>={self.min_blob_area}")
 
@@ -188,9 +185,7 @@ def load_clips(samples_directory, annotations_path):
     annotations = {}
 
     if annotations_path.is_file():
-        annotations = json.loads(
-            annotations_path.read_text(encoding="utf-8")
-        )
+        annotations = json.loads(annotations_path.read_text(encoding="utf-8"))
 
     clips = []
 
@@ -198,18 +193,13 @@ def load_clips(samples_directory, annotations_path):
         ("with_fish", True),
         ("without_fish", False),
     ):
-        for path in sorted(
-            (samples_directory / folder).glob("*.mp4")
-        ):
+        for path in sorted((samples_directory / folder).glob("*.mp4")):
             windows = annotations.get(path.name, [])
             clips.append(
                 Clip(
                     path=path,
                     has_fish=has_fish,
-                    fish_windows=[
-                        (float(start), float(end))
-                        for start, end in windows
-                    ],
+                    fish_windows=[(float(start), float(end)) for start, end in windows],
                 )
             )
 
@@ -269,10 +259,7 @@ def evaluate_clip(
     # Le fond est appris en continu dans l'application. Ici, on
     # l'initialise avec la fin du clip (supposée sans poisson) pour
     # ne pas apprendre le poisson comme faisant partie du décor.
-    if (
-        settings.mode in ("background", "combined")
-        and prime_seconds > 0
-    ):
+    if settings.mode in ("background", "combined") and prime_seconds > 0:
         prime_count = min(
             len(frames),
             int(round(prime_seconds * fps)),
@@ -302,10 +289,7 @@ def evaluate_clip(
         windows = [(0.0, duration)]
 
     def in_fish_window(t, margin=0.0):
-        return any(
-            start - margin <= t <= end + margin
-            for start, end in windows
-        )
+        return any(start - margin <= t <= end + margin for start, end in windows)
 
     motion_frame_count = 0
     event_active = False
@@ -324,19 +308,14 @@ def evaluate_clip(
         triggered = [
             cell_id
             for cell_id, level in motion_levels.items()
-            if cell_id not in disabled_cells
-            and level >= settings.cell_threshold
+            if cell_id not in disabled_cells and level >= settings.cell_threshold
         ]
 
         if triggered:
             motion_frame_count += 1
             last_motion_time = current_time
 
-            if (
-                not event_active
-                and motion_frame_count
-                >= settings.required_motion_frames
-            ):
+            if not event_active and motion_frame_count >= settings.required_motion_frames:
                 event_active = True
                 events += 1
 
@@ -356,8 +335,7 @@ def evaluate_clip(
             if (
                 event_active
                 and last_motion_time is not None
-                and current_time - last_motion_time
-                >= settings.no_motion_delay
+                and current_time - last_motion_time >= settings.no_motion_delay
             ):
                 event_active = False
 
@@ -394,19 +372,13 @@ def evaluate_clip(
     if clip.has_fish:
         # Le poisson est détecté s'il a lui-même produit assez
         # d'images déclenchées pour confirmer un événement.
-        detected = (
-            len(triggered_in_window)
-            >= settings.required_motion_frames
-        )
+        detected = len(triggered_in_window) >= settings.required_motion_frames
 
         if detected:
             first_start = min(start for start, _ in windows)
             latency = max(
                 0.0,
-                triggered_in_window[
-                    settings.required_motion_frames - 1
-                ]
-                - first_start,
+                triggered_in_window[settings.required_motion_frames - 1] - first_start,
             )
 
     return ClipResult(
@@ -507,16 +479,8 @@ def summarize(results):
         "detected": detected,
         "fish_clips": len(fish_results),
         "false_events": false_events,
-        "false_ratio": (
-            100 * false_seconds / empty_duration
-            if empty_duration
-            else 0.0
-        ),
-        "false_per_minute": (
-            false_events / (empty_duration / 60)
-            if empty_duration
-            else 0.0
-        ),
+        "false_ratio": (100 * false_seconds / empty_duration if empty_duration else 0.0),
+        "false_per_minute": (false_events / (empty_duration / 60) if empty_duration else 0.0),
     }
 
 
@@ -563,21 +527,16 @@ def sweep_settings(base_name):
     keys = list(grid)
 
     for values in itertools.product(*grid.values()):
-        params = dict(zip(keys, values))
+        params = dict(zip(keys, values, strict=True))
 
-        if (
-            params["mode"] == "difference"
-            and params["background_threshold"] != 25.0
-        ):
+        if params["mode"] == "difference" and params["background_threshold"] != 25.0:
             continue
 
         yield replace(
             PRESETS["fond"],
             name=base_name,
             background_history=300,
-            pixel_threshold=(
-                25 if params["mode"] == "difference" else 40
-            ),
+            pixel_threshold=(25 if params["mode"] == "difference" else 40),
             global_change_limit=30.0,
             **params,
         )
@@ -589,10 +548,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(
-        description=(
-            "Compare des réglages de détection sur des "
-            "vidéos d'exemple."
-        )
+        description=("Compare des réglages de détection sur des vidéos d'exemple.")
     )
     parser.add_argument(
         "--samples",
@@ -623,10 +579,7 @@ def main():
         "--prime-seconds",
         type=float,
         default=1.0,
-        help=(
-            "Secondes de fin de clip utilisées pour apprendre "
-            "le fond avant le rejeu."
-        ),
+        help=("Secondes de fin de clip utilisées pour apprendre le fond avant le rejeu."),
     )
     parser.add_argument(
         "--sweep",
@@ -637,17 +590,11 @@ def main():
         "--export-dir",
         type=Path,
         default=None,
-        help=(
-            "Écrit une vidéo de diagnostic (image + masque + "
-            "grille) par clip et par réglage."
-        ),
+        help=("Écrit une vidéo de diagnostic (image + masque + grille) par clip et par réglage."),
     )
     args = parser.parse_args()
 
-    annotations_path = (
-        args.annotations
-        or args.samples / "annotations.json"
-    )
+    annotations_path = args.annotations or args.samples / "annotations.json"
     clips = load_clips(args.samples, annotations_path)
 
     if not clips:
@@ -680,10 +627,7 @@ def main():
 
             if export and args.export_dir is not None:
                 args.export_dir.mkdir(parents=True, exist_ok=True)
-                export_path = (
-                    args.export_dir
-                    / f"{clip.path.stem}__{settings.name}.mp4"
-                )
+                export_path = args.export_dir / f"{clip.path.stem}__{settings.name}.mp4"
 
             results.append(
                 evaluate_clip(

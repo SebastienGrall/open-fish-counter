@@ -25,6 +25,5 @@ if __name__ == "__main__":
     main()
 
 
-
-#1 caméra(s) IC4 détectée(s) :
-#[0] modèle=DMK 33GX287 | série=09620071 | identifiant=The Imaging Source Europe GmbH-ic4-gentl-gev-09620071
+# 1 caméra(s) IC4 détectée(s) :
+# [0] modèle=DMK 33GX287 | série=09620071 | identifiant=The Imaging Source Europe GmbH-ic4-gentl-gev-09620071  # noqa: E501

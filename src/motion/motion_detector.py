@@ -1,16 +1,15 @@
 import cv2
 import numpy as np
 
-
 DETECTION_MODES = (
     "difference",  # image courante comparée à l'image précédente
     "background",  # image courante comparée à un modèle de fond appris
-    "combined",    # union des deux masques
+    "combined",  # union des deux masques
 )
 
 OBJECT_POLARITIES = (
-    "any",     # tout changement de luminosité
-    "dark",    # objets plus sombres que la référence (contre-jour)
+    "any",  # tout changement de luminosité
+    "dark",  # objets plus sombres que la référence (contre-jour)
     "bright",  # objets plus clairs que la référence
 )
 
@@ -85,10 +84,7 @@ class MotionDetector:
 
     def get_settings(self):
         """Réglages du détecteur, tels qu'enregistrés en configuration."""
-        return {
-            key: getattr(self, key)
-            for key in DEFAULT_DETECTOR_SETTINGS
-        }
+        return {key: getattr(self, key) for key in DEFAULT_DETECTOR_SETTINGS}
 
     def apply_settings(self, settings):
         """
@@ -101,14 +97,10 @@ class MotionDetector:
         if "pixel_threshold" in settings:
             # Différence minimale de luminosité pour considérer
             # qu'un pixel a changé.
-            self.pixel_threshold = int(
-                min(255, max(1, int(settings["pixel_threshold"])))
-            )
+            self.pixel_threshold = int(min(255, max(1, int(settings["pixel_threshold"]))))
 
         if "mode" in settings:
-            self.mode = normalize_detection_mode(
-                settings["mode"]
-            )
+            self.mode = normalize_detection_mode(settings["mode"])
 
         if "background_history" in settings:
             # Nombre d'images utilisées pour apprendre le fond.
@@ -147,9 +139,7 @@ class MotionDetector:
 
         if "object_polarity" in settings:
             # Sens du changement de luminosité à conserver.
-            self.object_polarity = normalize_object_polarity(
-                settings["object_polarity"]
-            )
+            self.object_polarity = normalize_object_polarity(settings["object_polarity"])
 
         if "global_change_limit" in settings:
             # Pourcentage de l'image en mouvement au-delà duquel
@@ -184,9 +174,7 @@ class MotionDetector:
             0,
         )
 
-        movement_mask = self._compute_mask(
-            gray_frame
-        )
+        movement_mask = self._compute_mask(gray_frame)
 
         self.previous_frame = gray_frame
         self.processed_frames += 1
@@ -207,36 +195,17 @@ class MotionDetector:
 
         self.last_frame_rejected = False
 
-        if (
-            self.global_change_limit > 0
-            or self.collect_stats
-        ):
-            stats["moving_percent"] = (
-                cv2.countNonZero(movement_mask)
-                / movement_mask.size
-                * 100
-            )
+        if self.global_change_limit > 0 or self.collect_stats:
+            stats["moving_percent"] = cv2.countNonZero(movement_mask) / movement_mask.size * 100
 
-            if (
-                self.global_change_limit > 0
-                and stats["moving_percent"]
-                >= self.global_change_limit
-            ):
+            if self.global_change_limit > 0 and stats["moving_percent"] >= self.global_change_limit:
                 self.last_frame_rejected = True
                 stats["rejected"] = True
                 movement_mask[:] = 0
 
-        self.last_raw_mask = (
-            movement_mask
-            if self.collect_stats
-            else None
-        )
+        self.last_raw_mask = movement_mask if self.collect_stats else None
 
-        if (
-            self.min_blob_area > 0
-            or self.min_blob_solidity > 0
-            or self.collect_stats
-        ):
+        if self.min_blob_area > 0 or self.min_blob_solidity > 0 or self.collect_stats:
             movement_mask = self._filter_blobs(
                 movement_mask,
                 stats,
@@ -245,9 +214,7 @@ class MotionDetector:
         self.last_mask = movement_mask
         self.last_stats = stats
 
-        return self._compute_cell_levels(
-            movement_mask
-        )
+        return self._compute_cell_levels(movement_mask)
 
     def _compute_mask(self, gray_frame):
         difference_mask = None
@@ -276,29 +243,20 @@ class MotionDetector:
 
         if self.mode in ("background", "combined"):
             if self.background_subtractor is None:
-                self.background_subtractor = (
-                    cv2.createBackgroundSubtractorMOG2(
-                        history=self.background_history,
-                        varThreshold=self.background_threshold,
-                        detectShadows=False,
-                    )
+                self.background_subtractor = cv2.createBackgroundSubtractorMOG2(
+                    history=self.background_history,
+                    varThreshold=self.background_threshold,
+                    detectShadows=False,
                 )
 
                 # La première image ne sert qu'à initialiser le fond.
                 self.background_subtractor.apply(gray_frame)
 
             else:
-                background_mask = (
-                    self.background_subtractor.apply(
-                        gray_frame
-                    )
-                )
+                background_mask = self.background_subtractor.apply(gray_frame)
 
                 if self.object_polarity != "any":
-                    background_image = (
-                        self.background_subtractor
-                        .getBackgroundImage()
-                    )
+                    background_image = self.background_subtractor.getBackgroundImage()
 
                     background_mask = self._apply_polarity(
                         background_mask,
@@ -327,10 +285,7 @@ class MotionDetector:
         gray_frame,
         reference,
     ):
-        if (
-            self.object_polarity == "any"
-            or reference is None
-        ):
+        if self.object_polarity == "any" or reference is None:
             return mask
 
         if reference.ndim == 3:
@@ -401,9 +356,7 @@ class MotionDetector:
             frame_stats["blob_count"] = label_count - 1
             frame_stats["kept_count"] = int(keep.sum())
             frame_stats["largest_area"] = int(areas[largest])
-            frame_stats["largest_solidity"] = float(
-                solidities[largest]
-            )
+            frame_stats["largest_solidity"] = float(solidities[largest])
             frame_stats["largest_kept"] = bool(keep[largest])
 
         if keep[1:].all():
@@ -422,9 +375,7 @@ class MotionDetector:
         w = stats[label, cv2.CC_STAT_WIDTH]
         h = stats[label, cv2.CC_STAT_HEIGHT]
 
-        blob = (
-            labels[y:y + h, x:x + w] == label
-        ).astype(np.uint8)
+        blob = (labels[y : y + h, x : x + w] == label).astype(np.uint8)
 
         contours, _ = cv2.findContours(
             blob,
@@ -435,11 +386,7 @@ class MotionDetector:
         if not contours:
             return 0.0
 
-        hull_area = cv2.contourArea(
-            cv2.convexHull(
-                np.vstack(contours)
-            )
-        )
+        hull_area = cv2.contourArea(cv2.convexHull(np.vstack(contours)))
 
         if hull_area <= 0:
             return 1.0
@@ -453,20 +400,12 @@ class MotionDetector:
         height, width = movement_mask.shape
 
         # Bornes identiques à celles de la grille affichée.
-        y_edges = [
-            row * height // self.grid_rows
-            for row in range(self.grid_rows + 1)
-        ]
-        x_edges = [
-            col * width // self.grid_cols
-            for col in range(self.grid_cols + 1)
-        ]
+        y_edges = [row * height // self.grid_rows for row in range(self.grid_rows + 1)]
+        x_edges = [col * width // self.grid_cols for col in range(self.grid_cols + 1)]
 
         # Somme cumulée 2D : la somme de chaque cellule
         # se lit ensuite en quatre accès.
-        integral = cv2.integral(
-            (movement_mask > 0).astype(np.uint8)
-        )
+        integral = cv2.integral((movement_mask > 0).astype(np.uint8))
 
         motion_levels = {}
 
@@ -486,17 +425,10 @@ class MotionDetector:
                     continue
 
                 moving_pixels = (
-                    integral[y2, x2]
-                    - integral[y1, x2]
-                    - integral[y2, x1]
-                    + integral[y1, x1]
+                    integral[y2, x2] - integral[y1, x2] - integral[y2, x1] + integral[y1, x1]
                 )
 
-                motion_levels[cell_id] = float(
-                    moving_pixels
-                    / total_pixels
-                    * 100
-                )
+                motion_levels[cell_id] = float(moving_pixels / total_pixels * 100)
 
         return motion_levels
 
@@ -513,8 +445,7 @@ class MotionDetector:
         """Vrai tant que le fond n'a pas vu assez d'images."""
         return (
             self.mode in ("background", "combined")
-            and self.processed_frames
-            < self.background_history
+            and self.processed_frames < self.background_history
         )
 
 

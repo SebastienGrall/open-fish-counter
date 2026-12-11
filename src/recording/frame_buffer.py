@@ -24,20 +24,12 @@ class FrameBuffer:
             )
         )
 
-        self._remove_old_frames(
-            monotonic_time
-        )
+        self._remove_old_frames(monotonic_time)
 
     def _remove_old_frames(self, current_monotonic_time):
-        minimum_time = (
-            current_monotonic_time
-            - self.duration_seconds
-        )
+        minimum_time = current_monotonic_time - self.duration_seconds
 
-        while (
-            self.frames
-            and self.frames[0][0] < minimum_time
-        ):
+        while self.frames and self.frames[0][0] < minimum_time:
             self.frames.popleft()
 
     def get_frames(self):
@@ -46,10 +38,7 @@ class FrameBuffer:
 
         Cette méthode reste compatible avec VideoRecorder.start().
         """
-        return [
-            frame.copy()
-            for _, _, frame in self.frames
-        ]
+        return [frame.copy() for _, _, frame in self.frames]
 
     def get_entries(self):
         """
@@ -110,10 +99,7 @@ class FrameBuffer:
         first_monotonic_time = self.frames[0][0]
         last_monotonic_time = self.frames[-1][0]
 
-        return (
-            last_monotonic_time
-            - first_monotonic_time
-        )
+        return last_monotonic_time - first_monotonic_time
 
     def set_duration(self, duration_seconds):
         self.duration_seconds = max(
@@ -121,9 +107,7 @@ class FrameBuffer:
             float(duration_seconds),
         )
 
-        self._remove_old_frames(
-            time.monotonic()
-        )
+        self._remove_old_frames(time.monotonic())
 
     def clear(self):
         self.frames.clear()

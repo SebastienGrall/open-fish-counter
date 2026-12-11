@@ -1,0 +1,42 @@
+# Configuration des outils de développement.
+# L'application n'est pas un paquet installable : ce fichier ne sert
+# qu'à ruff et pytest (installés via requirements-dev.txt).
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["build", "dist", "packaging"]
+
+[tool.ruff.lint]
+# E/W : style de base, F : erreurs (imports inutilisés, noms
+# indéfinis…), I : ordre des imports, SIM : simplifications,
+# B : pièges courants (bugbear), UP : syntaxe Python moderne.
+select = ["E", "W", "F", "I", "SIM", "B", "UP"]
+# Le projet privilégie des blocs if/else et try/except explicites,
+# plus lisibles que les formes condensées proposées par ces règles.
+ignore = ["SIM102", "SIM105", "SIM108"]
+
+[tool.ruff.lint.isort]
+# Modules du projet (src/ est ajouté au chemin au lancement).
+known-first-party = [
+    "camera",
+    "config",
+    "evaluate_detection",
+    "logging_utils",
+    "motion",
+    "recording",
+    "ui",
+    "utils",
+    "version",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Les scripts ajoutent src/ au chemin avant d'importer le projet.
+"scripts/*.py" = ["E402"]
+"tests/*.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Même chemin d'import que l'application (python src/main.py).
+pythonpath = ["src", "scripts"]
+addopts = "-ra"

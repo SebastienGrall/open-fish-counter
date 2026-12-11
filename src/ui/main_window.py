@@ -1,70 +1,56 @@
-import sys
-import time
-from pathlib import Path
-import cv2
 import gc
 import shutil
+import time
+from pathlib import Path
 
+import cv2
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QApplication,
-    QMainWindow,
-    QWidget,
-    QHBoxLayout,
-    QLabel,
-    QSpinBox,
     QCheckBox,
-    QVBoxLayout,
-    QPushButton,
     QComboBox,
     QDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
     QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
-from ui.video_widget import VideoWidget
-from motion.motion_detector import MotionDetector
-from recording.frame_buffer import FrameBuffer
-from recording.video_recorder import VideoRecorder
-from ui.settings_dialog import SettingsDialog
-from ui.detection_panel import DetectionPanel
+from camera.camera_manager import CameraManager
 from config.config_manager import ConfigManager
 from config.config_paths import (
     prepare_user_config_file,
 )
-from camera.camera_manager import CameraManager
+from logging_utils.log_manager import (
+    setup_logging,
+)
+from motion.motion_detector import MotionDetector
+from recording.frame_buffer import FrameBuffer
+from recording.video_recorder import VideoRecorder
+from ui.detection_panel import DetectionPanel
+from ui.settings_dialog import SettingsDialog
+from ui.video_widget import VideoWidget
 from utils.path_utils import (
     prepare_recordings_directory,
 )
 from version import APP_NAME, APP_VERSION
-from logging_utils.log_manager import (
-    get_logger,
-    setup_logging,
-)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-PROJECT_ROOT = (
-    Path(__file__).resolve()
-    .parent
-    .parent
-    .parent
-)
+RECORDINGS_DIRECTORY = PROJECT_ROOT / "data" / "recordings"
 
-
-RECORDINGS_DIRECTORY = (
-    PROJECT_ROOT
-     / "data" 
-     / "recordings"
-)
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
-        self.setWindowTitle(
-            f"{APP_NAME} - {APP_VERSION}"
-        )
-        
+        self.setWindowTitle(f"{APP_NAME} - {APP_VERSION}")
+
         self.resize(1200, 800)
 
         self.video_widget = VideoWidget()
@@ -74,16 +60,12 @@ class MainWindow(QMainWindow):
             config_initialization_status,
         ) = prepare_user_config_file()
 
-        self.config_manager = ConfigManager(
-            self.config_file
-        )
+        self.config_manager = ConfigManager(self.config_file)
 
         app_config = self.config_manager.load()
 
         if config_initialization_status == "new":
-            self.config_manager.save(
-                app_config
-            )
+            self.config_manager.save(app_config)
 
         camera_config = app_config["camera"]
         detection_config = app_config["detection"]
@@ -118,10 +100,7 @@ class MainWindow(QMainWindow):
 
         self.video_widget.cells = {}
 
-        cell_count = (
-            self.video_widget.grid_rows
-            * self.video_widget.grid_cols
-        )
+        cell_count = self.video_widget.grid_rows * self.video_widget.grid_cols
 
         for cell_id in range(cell_count):
             saved_cell = cells_config.get(
@@ -154,9 +133,7 @@ class MainWindow(QMainWindow):
             grid_rows=self.video_widget.grid_rows,
             grid_cols=self.video_widget.grid_cols,
         )
-        self.motion_detector.apply_settings(
-            detection_config
-        )
+        self.motion_detector.apply_settings(detection_config)
 
         # Paramètres généraux chargés.
         self.camera_index = int(
@@ -166,12 +143,16 @@ class MainWindow(QMainWindow):
             )
         )
 
-        self.camera_backend = str(
-            camera_config.get(
-                "backend",
-                "opencv",
+        self.camera_backend = (
+            str(
+                camera_config.get(
+                    "backend",
+                    "opencv",
+                )
             )
-        ).strip().lower()
+            .strip()
+            .lower()
+        )
 
         if self.camera_backend not in (
             "opencv",
@@ -179,19 +160,15 @@ class MainWindow(QMainWindow):
         ):
             self.camera_backend = "opencv"
 
-        configured_camera_serial = (
-            camera_config.get(
-                "serial",
-                None,
-            )
+        configured_camera_serial = camera_config.get(
+            "serial",
+            None,
         )
 
         if configured_camera_serial is None:
             self.camera_serial = None
         else:
-            self.camera_serial = str(
-                configured_camera_serial
-            ).strip()
+            self.camera_serial = str(configured_camera_serial).strip()
 
             if not self.camera_serial:
                 self.camera_serial = None
@@ -217,17 +194,12 @@ class MainWindow(QMainWindow):
             )
         )
 
-        self.camera_settings_status_label = QLabel(
-            "Caméra : paramètres inconnus"
-        )
+        self.camera_settings_status_label = QLabel("Caméra : paramètres inconnus")
 
-        self.camera_settings_status_label.setWordWrap(
-            True
-        )
+        self.camera_settings_status_label.setWordWrap(True)
 
         self.camera_settings_status_label.setToolTip(
-            "Compare les paramètres demandés avec les valeurs "
-            "réellement appliquées par la caméra."
+            "Compare les paramètres demandés avec les valeurs réellement appliquées par la caméra."
         )
 
         self.camera_status_initialized = False
@@ -326,20 +298,11 @@ class MainWindow(QMainWindow):
             ),
         )
 
-        self.max_video_duration_seconds = (
-            self.max_video_duration_minutes
-            * 60.0
-        )
+        self.max_video_duration_seconds = self.max_video_duration_minutes * 60.0
 
-        configured_recordings_directory = (
-            recording_config.get(
-                "output_directory",
-                str(
-                    PROJECT_ROOT
-                    / "data"
-                    / "recordings"
-                ),
-            )
+        configured_recordings_directory = recording_config.get(
+            "output_directory",
+            str(PROJECT_ROOT / "data" / "recordings"),
         )
 
         (
@@ -350,19 +313,14 @@ class MainWindow(QMainWindow):
             logger=None,
         )
 
-        self.logs_directory = (
-            self.recordings_directory
-            / "logs"
-        )
+        self.logs_directory = self.recordings_directory / "logs"
 
         self.logs_directory.mkdir(
             parents=True,
             exist_ok=True,
         )
 
-        self.logger = setup_logging(
-            self.logs_directory
-        )
+        self.logger = setup_logging(self.logs_directory)
 
         self.logger.info(
             "Configuration utilisateur : %s",
@@ -370,10 +328,7 @@ class MainWindow(QMainWindow):
         )
 
         if config_initialization_status == "migrated":
-            self.logger.info(
-                "Ancienne configuration copiée vers "
-                "le dossier utilisateur."
-            )
+            self.logger.info("Ancienne configuration copiée vers le dossier utilisateur.")
 
         elif config_initialization_status == "new":
             self.logger.info(
@@ -383,10 +338,7 @@ class MainWindow(QMainWindow):
             )
 
         if self.recordings_directory_was_replaced:
-            self.logger.warning(
-                "Le dossier d'enregistrement configuré "
-                "a été remplacé."
-            )
+            self.logger.warning("Le dossier d'enregistrement configuré a été remplacé.")
 
             self.logger.warning(
                 "Ancien dossier : %s",
@@ -408,7 +360,7 @@ class MainWindow(QMainWindow):
             "Station configurée : %s",
             self.station_name,
         )
-        
+
         self.snapshots_enabled = bool(
             recording_config.get(
                 "snapshots_enabled",
@@ -417,9 +369,7 @@ class MainWindow(QMainWindow):
         )
 
         # Buffer créé seulement après avoir défini pre_event_seconds.
-        self.frame_buffer = FrameBuffer(
-            duration_seconds=self.pre_event_seconds
-        )
+        self.frame_buffer = FrameBuffer(duration_seconds=self.pre_event_seconds)
 
         # État de la sélection.
         self.current_cell = None
@@ -449,52 +399,33 @@ class MainWindow(QMainWindow):
             requested_fps=self.camera_fps,
             camera_backend=self.camera_backend,
             camera_serial=self.camera_serial,
-            exposure_auto=(
-                self.camera_exposure_auto
-            ),
-            exposure_time=(
-                self.camera_exposure_time
-            ),
-            gain_auto=(
-                self.camera_gain_auto
-            ),
+            exposure_auto=(self.camera_exposure_auto),
+            exposure_time=(self.camera_exposure_time),
+            gain_auto=(self.camera_gain_auto),
             gain=self.camera_gain,
         )
-        
-        camera_opened = (
-            self.camera_manager.open()
-        )
+
+        camera_opened = self.camera_manager.open()
 
         self.update_camera_settings_status()
 
         self.logger.info(
-            "Caméra configurée | backend=%s | "
-            "index=%d | série=%s",
+            "Caméra configurée | backend=%s | index=%d | série=%s",
             self.camera_backend,
             self.camera_index,
             self.camera_serial or "aucune",
         )
 
         if not camera_opened:
-            self.video_widget.setText(
-                "Caméra indisponible\n"
-                f"{self.camera_manager.last_error}"
-            )
+            self.video_widget.setText(f"Caméra indisponible\n{self.camera_manager.last_error}")
 
-        camera_fps = (
-            self.camera_manager.get_recording_fps()
-        )
+        camera_fps = self.camera_manager.get_recording_fps()
 
         self.video_recorder = VideoRecorder(
-            recordings_directory=(
-                self.recordings_directory
-            ),
+            recordings_directory=(self.recordings_directory),
             fps=camera_fps,
-            max_video_duration_seconds=(
-                self.max_video_duration_seconds
-            ),
+            max_video_duration_seconds=(self.max_video_duration_seconds),
         )
-        
 
         self.logger.info(
             "Fréquence d'enregistrement : %.2f images/s",
@@ -502,95 +433,56 @@ class MainWindow(QMainWindow):
         )
 
         # Signal de sélection des cellules.
-        self.video_widget.cell_selected.connect(
-            self.on_cell_selected
-        )
+        self.video_widget.cell_selected.connect(self.on_cell_selected)
 
         # Réglages de la cellule sélectionnée.
-        self.cell_label = QLabel(
-            "Cellule : aucune"
-        )
+        self.cell_label = QLabel("Cellule : aucune")
 
-        self.enabled_checkbox = QCheckBox(
-            "Activée"
-        )
+        self.enabled_checkbox = QCheckBox("Activée")
 
         self.enabled_checkbox.setChecked(True)
 
-        self.enabled_checkbox.checkStateChanged.connect(
-            self.on_enabled_changed
-        )
+        self.enabled_checkbox.checkStateChanged.connect(self.on_enabled_changed)
 
         self.threshold_spinbox = QSpinBox()
         self.threshold_spinbox.setRange(0, 100)
         self.threshold_spinbox.setValue(10)
 
-        self.threshold_spinbox.valueChanged.connect(
-            self.on_threshold_changed
-        )
+        self.threshold_spinbox.valueChanged.connect(self.on_threshold_changed)
 
         # Indicateurs de détection.
-        self.buffer_status_label = QLabel(
-            "Buffer : 0 image, 0.00 s"
-        )
+        self.buffer_status_label = QLabel("Buffer : 0 image, 0.00 s")
 
-        self.event_status_label = QLabel(
-            "État : aucun mouvement"
-        )
+        self.event_status_label = QLabel("État : aucun mouvement")
 
-        self.triggered_cells_label = QLabel(
-            "Cellules déclenchées : 0"
-        )
+        self.triggered_cells_label = QLabel("Cellules déclenchées : 0")
 
-        self.max_motion_label = QLabel(
-            "Mouvement maximal : 0.0 %"
-        )
+        self.max_motion_label = QLabel("Mouvement maximal : 0.0 %")
 
-        self.event_status_label.setStyleSheet(
-            "font-weight: bold; color: green;"
-        )
+        self.event_status_label.setStyleSheet("font-weight: bold; color: green;")
 
         # Contrôles de l'enregistrement.
-        self.recording_status_label = QLabel(
-            "Enregistrement automatique : ACTIVÉ"
-        )
+        self.recording_status_label = QLabel("Enregistrement automatique : ACTIVÉ")
 
-        self.disk_status_label = QLabel(
-            "Disque : vérification en cours..."
-        )
+        self.disk_status_label = QLabel("Disque : vérification en cours...")
 
-        self.disk_status_label.setWordWrap(
-            True
-        )
+        self.disk_status_label.setWordWrap(True)
 
-        self.disk_status_label.setStyleSheet(
-            "font-weight: bold; color: gray;"
-        )
+        self.disk_status_label.setStyleSheet("font-weight: bold; color: gray;")
 
         self.disk_status_label.setToolTip(
-            "Occupation du disque contenant le dossier "
-            "d'enregistrement."
+            "Occupation du disque contenant le dossier d'enregistrement."
         )
 
-        self.recording_status_label.setStyleSheet(
-            "font-weight: bold; color: green;"
-        )
+        self.recording_status_label.setStyleSheet("font-weight: bold; color: green;")
 
-        self.start_recording_button = QPushButton(
-            "Activer l'enregistrement"
-        )
+        self.start_recording_button = QPushButton("Activer l'enregistrement")
 
-        self.stop_recording_button = QPushButton(
-            "Arrêter l'enregistrement"
-        )
+        self.stop_recording_button = QPushButton("Arrêter l'enregistrement")
 
-        self.start_recording_button.clicked.connect(
-            self.enable_recording
-        )
+        self.start_recording_button.clicked.connect(self.enable_recording)
 
-        self.stop_recording_button.clicked.connect(
-            self.disable_recording
-        )
+        self.stop_recording_button.clicked.connect(self.disable_recording)
 
         self.start_recording_button.setEnabled(False)
         self.stop_recording_button.setEnabled(True)
@@ -613,9 +505,7 @@ class MainWindow(QMainWindow):
             "none",
         )
 
-        self.display_mode_combo.currentIndexChanged.connect(
-            self.on_display_mode_changed
-        )
+        self.display_mode_combo.currentIndexChanged.connect(self.on_display_mode_changed)
 
         # Fenêtre de réglage de la détection, créée à la
         # première ouverture.
@@ -634,17 +524,11 @@ class MainWindow(QMainWindow):
 
         side_layout = QVBoxLayout(side_panel)
 
-        side_layout.addWidget(
-            QLabel("Mode d'affichage")
-        )
+        side_layout.addWidget(QLabel("Mode d'affichage"))
 
-        side_layout.addWidget(
-            self.display_mode_combo
-        )
+        side_layout.addWidget(self.display_mode_combo)
 
-        side_layout.addWidget(
-            self.camera_settings_status_label
-        )
+        side_layout.addWidget(self.camera_settings_status_label)
 
         side_layout.addSpacing(20)
 
@@ -664,25 +548,15 @@ class MainWindow(QMainWindow):
 
         side_layout.addSpacing(30)
 
-        side_layout.addWidget(
-            QLabel("Enregistrement")
-        )
+        side_layout.addWidget(QLabel("Enregistrement"))
 
-        side_layout.addWidget(
-            self.recording_status_label
-        )
+        side_layout.addWidget(self.recording_status_label)
 
-        side_layout.addWidget(
-            self.disk_status_label
-        )
+        side_layout.addWidget(self.disk_status_label)
 
-        side_layout.addWidget(
-            self.start_recording_button
-        )
+        side_layout.addWidget(self.start_recording_button)
 
-        side_layout.addWidget(
-            self.stop_recording_button
-        )
+        side_layout.addWidget(self.stop_recording_button)
 
         side_layout.addStretch()
 
@@ -692,7 +566,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(main_widget)
 
         self.apply_recordings_directory()
-         
+
         self.timer = QTimer()
 
         self.timer.timeout.connect(self.update_frame)
@@ -704,13 +578,9 @@ class MainWindow(QMainWindow):
         # est suffisant.
         self.disk_timer = QTimer(self)
 
-        self.disk_timer.timeout.connect(
-            self.check_disk_usage
-        )
+        self.disk_timer.timeout.connect(self.check_disk_usage)
 
-        self.disk_timer.start(
-            10000
-        )
+        self.disk_timer.start(10000)
 
         # Premier contrôle immédiat sans attendre dix secondes.
         self.check_disk_usage()
@@ -725,24 +595,18 @@ class MainWindow(QMainWindow):
             self,
         )
         self.station_settings_action.setToolTip(
-            "Nom de la station, dossier d'enregistrement, "
-            "durée des fichiers, disque."
+            "Nom de la station, dossier d'enregistrement, durée des fichiers, disque."
         )
-        self.station_settings_action.triggered.connect(
-            lambda: self.open_settings_dialog("station")
-        )
+        self.station_settings_action.triggered.connect(lambda: self.open_settings_dialog("station"))
 
         self.camera_settings_action = QAction(
             "Caméra…",
             self,
         )
         self.camera_settings_action.setToolTip(
-            "Type de caméra, résolution, fréquence, "
-            "exposition et gain."
+            "Type de caméra, résolution, fréquence, exposition et gain."
         )
-        self.camera_settings_action.triggered.connect(
-            lambda: self.open_settings_dialog("camera")
-        )
+        self.camera_settings_action.triggered.connect(lambda: self.open_settings_dialog("camera"))
 
         self.detection_settings_action = QAction(
             "Réglage de la détection (en direct)…",
@@ -753,9 +617,7 @@ class MainWindow(QMainWindow):
             "Mode, sensibilité, filtres, seuils des cellules et "
             "pré-buffer, réglés sans interrompre l'acquisition."
         )
-        self.detection_settings_action.triggered.connect(
-            self.open_detection_panel
-        )
+        self.detection_settings_action.triggered.connect(self.open_detection_panel)
 
         about_action = QAction("À propos", self)
         about_action.triggered.connect(self.show_about)
@@ -775,8 +637,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             f"À propos de {APP_NAME}",
-            f"<b>{APP_NAME}</b><br>Version {APP_VERSION}<br><br>"
-            f"Configuration : {self.config_file}",
+            f"<b>{APP_NAME}</b><br>Version {APP_VERSION}<br><br>Configuration : {self.config_file}",
         )
 
     def open_detection_panel(self):
@@ -787,14 +648,11 @@ class MainWindow(QMainWindow):
 
     def update_frame(self):
         if not self.camera_manager.is_open:
-            reconnected = (
-                self.camera_manager.try_reconnect()
-            )
+            reconnected = self.camera_manager.try_reconnect()
 
             if not reconnected:
                 self.video_widget.set_camera_message(
-                    "Caméra indisponible\n"
-                    "Tentative de reconnexion en cours..."
+                    "Caméra indisponible\nTentative de reconnexion en cours..."
                 )
                 return
 
@@ -812,15 +670,10 @@ class MainWindow(QMainWindow):
 
         if not ok:
             if self.video_recorder.is_recording:
-                saved_path = (
-                    self.video_recorder.stop()
-                )
+                saved_path = self.video_recorder.stop()
 
                 if saved_path is not None:
-                    print(
-                        "Vidéo finalisée après perte caméra : "
-                        f"{saved_path}"
-                    )
+                    print(f"Vidéo finalisée après perte caméra : {saved_path}")
 
             self.event_active = False
             self.motion_frame_count = 0
@@ -830,8 +683,7 @@ class MainWindow(QMainWindow):
             self.update_camera_settings_status()
 
             self.video_widget.set_camera_message(
-                "Connexion caméra perdue\n"
-                "Tentative de reconnexion en cours..."
+                "Connexion caméra perdue\nTentative de reconnexion en cours..."
             )
 
             return
@@ -839,7 +691,7 @@ class MainWindow(QMainWindow):
         self.event_started_this_frame = False
 
         self.frame_buffer.add_frame(frame)
-               
+
         self.buffer_status_label.setText(
             f"Buffer : "
             f"{self.frame_buffer.get_frame_count()} images, "
@@ -850,33 +702,19 @@ class MainWindow(QMainWindow):
             self.update_camera_settings_status()
             self.camera_status_initialized = True
 
-        motion_levels = (
-            self.motion_detector.process_frame(
-                frame
-            )
-        )
+        motion_levels = self.motion_detector.process_frame(frame)
 
-        self.video_widget.set_motion_levels(
-            motion_levels
-        )
+        self.video_widget.set_motion_levels(motion_levels)
 
-        event_data = self.update_event_indicator(
-            motion_levels
-        )
+        event_data = self.update_event_indicator(motion_levels)
 
-        if (
-            self.detection_panel is not None
-            and self.detection_panel.isVisible()
-        ):
+        if self.detection_panel is not None and self.detection_panel.isVisible():
             self.detection_panel.update_live(
                 frame,
                 motion_levels,
             )
 
-        if (
-            self.snapshots_enabled
-            and self.event_active
-        ):
+        if self.snapshots_enabled and self.event_active:
             current_motion_score = float(
                 event_data.get(
                     "max_motion",
@@ -884,35 +722,24 @@ class MainWindow(QMainWindow):
                 )
             )
 
-            if (
-                self.best_snapshot_frame is None
-                or current_motion_score
-                > self.best_snapshot_score
-            ):
-                self.best_snapshot_frame = (
-                    frame.copy()
-                )
+            if self.best_snapshot_frame is None or current_motion_score > self.best_snapshot_score:
+                self.best_snapshot_frame = frame.copy()
 
-                self.best_snapshot_score = (
-                    current_motion_score
-                )
+                self.best_snapshot_score = current_motion_score
 
         if (
             self.event_active
             and self.video_recorder.is_recording
             and not self.event_started_this_frame
         ):
-            self.video_recorder.write_frame(
-                frame
-            )
+            self.video_recorder.write_frame(frame)
 
         self.video_widget.set_frame(frame)
 
     def enable_recording(self):
         if self.disk_recording_blocked:
             self.logger.warning(
-                "Activation des enregistrements refusée : "
-                "le disque a atteint le seuil critique."
+                "Activation des enregistrements refusée : le disque a atteint le seuil critique."
             )
 
             self.update_recording_controls()
@@ -923,9 +750,7 @@ class MainWindow(QMainWindow):
 
         self.update_recording_controls()
 
-        self.logger.info(
-            "Enregistrement automatique activé."
-        )
+        self.logger.info("Enregistrement automatique activé.")
 
     def disable_recording(self):
         self.recording_enabled = False
@@ -935,18 +760,13 @@ class MainWindow(QMainWindow):
         # Si un fichier est actuellement ouvert,
         # on le termine proprement.
         if self.video_recorder.is_recording:
-            snapshot_path = (
-                self.save_event_snapshot()
-            )
+            snapshot_path = self.save_event_snapshot()
 
-            saved_path = (
-                self.video_recorder.stop()
-            )
+            saved_path = self.video_recorder.stop()
 
             if saved_path is not None:
                 self.logger.info(
-                    "Enregistrement interrompu et "
-                    "sauvegardé : %s",
+                    "Enregistrement interrompu et sauvegardé : %s",
                     saved_path,
                 )
 
@@ -956,9 +776,7 @@ class MainWindow(QMainWindow):
                     snapshot_path,
                 )
 
-        self.logger.info(
-            "Enregistrement automatique arrêté."
-        )
+        self.logger.info("Enregistrement automatique arrêté.")
 
     def closeEvent(self, event):
         # Laisse la fenêtre de détection proposer d'enregistrer
@@ -971,35 +789,26 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
 
-        self.logger.info(
-            "Fermeture de l'application."
-        )
+        self.logger.info("Fermeture de l'application.")
 
         # Empêche tout nouveau contrôle vidéo ou disque.
         self.timer.stop()
         self.disk_timer.stop()
 
         try:
-            self.timer.timeout.disconnect(
-                self.update_frame
-            )
+            self.timer.timeout.disconnect(self.update_frame)
 
         except RuntimeError:
             pass
 
         try:
-            self.disk_timer.timeout.disconnect(
-                self.check_disk_usage
-            )
+            self.disk_timer.timeout.disconnect(self.check_disk_usage)
 
         except RuntimeError:
             pass
 
         if self.video_recorder.is_recording:
-            self.logger.info(
-                "Finalisation de l'enregistrement "
-                "avant fermeture."
-            )
+            self.logger.info("Finalisation de l'enregistrement avant fermeture.")
 
             self.video_recorder.stop()
 
@@ -1016,9 +825,7 @@ class MainWindow(QMainWindow):
         # les extensions Python sont encore initialisées.
         gc.collect()
 
-        self.logger.info(
-            "Fermeture de la caméra terminée."
-        )
+        self.logger.info("Fermeture de la caméra terminée.")
 
         super().closeEvent(event)
 
@@ -1029,23 +836,17 @@ class MainWindow(QMainWindow):
         if self.detection_panel is not None:
             self.detection_panel.refresh_cell_controls()
 
-        self.cell_label.setText(
-            f"Cellule : {cell_id}"
-        )
+        self.cell_label.setText(f"Cellule : {cell_id}")
 
         cell = self.video_widget.cells[cell_id]
 
         self.enabled_checkbox.blockSignals(True)
-        self.enabled_checkbox.setChecked(
-            cell["enabled"]
-        )
+        self.enabled_checkbox.setChecked(cell["enabled"])
         self.enabled_checkbox.blockSignals(False)
 
         # Évite que setValue() déclenche on_threshold_changed()
         self.threshold_spinbox.blockSignals(True)
-        self.threshold_spinbox.setValue(
-            cell["threshold"]
-        )
+        self.threshold_spinbox.setValue(cell["threshold"])
         self.threshold_spinbox.blockSignals(False)
 
     def on_event_started(self):
@@ -1055,21 +856,13 @@ class MainWindow(QMainWindow):
 
         pre_event_frames = self.frame_buffer.get_frames()
 
-        video_start_time = (
-            self.frame_buffer.get_first_capture_time()
-        )
+        video_start_time = self.frame_buffer.get_first_capture_time()
 
-        buffered_frame_count = len(
-            pre_event_frames
-        )
+        buffered_frame_count = len(pre_event_frames)
 
-        buffered_duration = (
-            self.frame_buffer.get_duration()
-        )
+        buffered_duration = self.frame_buffer.get_duration()
 
-        estimated_fps = (
-            self.frame_buffer.get_estimated_fps()
-        )
+        estimated_fps = self.frame_buffer.get_estimated_fps()
 
         if estimated_fps <= 0:
             estimated_fps = 25.0
@@ -1083,21 +876,11 @@ class MainWindow(QMainWindow):
         )
 
         if video_start_time is not None:
-            formatted_start_time = (
-                video_start_time.isoformat(
-                    timespec="milliseconds"
-                )
-            )
+            formatted_start_time = video_start_time.isoformat(timespec="milliseconds")
 
-            print(
-                f"Première image du clip : "
-                f"{formatted_start_time}"
-            )
+            print(f"Première image du clip : {formatted_start_time}")
 
-        print(
-            f"FPS estimés sur le pré-buffer : "
-            f"{estimated_fps:.2f}"
-        )
+        print(f"FPS estimés sur le pré-buffer : {estimated_fps:.2f}")
 
         if self.disk_recording_blocked:
             self.logger.warning(
@@ -1109,10 +892,7 @@ class MainWindow(QMainWindow):
             return
 
         if not self.recording_enabled:
-            print(
-                "Événement détecté, mais "
-                "l'enregistrement est désactivé."
-            )
+            print("Événement détecté, mais l'enregistrement est désactivé.")
 
             return
 
@@ -1160,69 +940,40 @@ class MainWindow(QMainWindow):
                 "width": self.camera_width,
                 "height": self.camera_height,
                 "fps": self.camera_fps,
-                "exposure_auto": (
-                    self.camera_exposure_auto
-                ),
-                "exposure_time": (
-                    self.camera_exposure_time
-                ),
-                "gain_auto": (
-                    self.camera_gain_auto
-                ),
+                "exposure_auto": (self.camera_exposure_auto),
+                "exposure_time": (self.camera_exposure_time),
+                "gain_auto": (self.camera_gain_auto),
                 "gain": self.camera_gain,
             },
             "detection": {
                 **self.motion_detector.get_settings(),
-                "required_motion_frames": (
-                    self.required_motion_frames
-                ),
-                "no_motion_delay": (
-                    self.no_motion_delay
-                ),
+                "required_motion_frames": (self.required_motion_frames),
+                "no_motion_delay": (self.no_motion_delay),
             },
             "recording": {
-                "pre_event_seconds": (
-                    self.pre_event_seconds
-                ),
-                "output_directory": str(
-                    self.recordings_directory
-                ),
-                "snapshots_enabled": (
-                    self.snapshots_enabled
-                ),
-                "disk_warning_percent": (
-                    self.disk_warning_percent
-                ),
-                "disk_stop_percent": (
-                    self.disk_stop_percent
-                ),
-                "max_video_duration_minutes": (
-                    self.max_video_duration_minutes
-                ),
+                "pre_event_seconds": (self.pre_event_seconds),
+                "output_directory": str(self.recordings_directory),
+                "snapshots_enabled": (self.snapshots_enabled),
+                "disk_warning_percent": (self.disk_warning_percent),
+                "disk_stop_percent": (self.disk_stop_percent),
+                "max_video_duration_minutes": (self.max_video_duration_minutes),
             },
             "grid": {
-                "rows": (
-                    self.video_widget.grid_rows
-                ),
-                "cols": (
-                    self.video_widget.grid_cols
-                ),
+                "rows": (self.video_widget.grid_rows),
+                "cols": (self.video_widget.grid_cols),
             },
             "cells": self.video_widget.cells,
         }
 
         self.config_manager.save(config)
-        
+
     def on_threshold_changed(self, value):
         if self.current_cell is None:
             return
 
         self.video_widget.cells[self.current_cell]["threshold"] = value
 
-        print(
-            f"Cellule {self.current_cell} "
-            f"nouveau seuil : {value}"
-        )
+        print(f"Cellule {self.current_cell} nouveau seuil : {value}")
 
         self.save_grid_config()
 
@@ -1234,10 +985,7 @@ class MainWindow(QMainWindow):
 
         self.video_widget.cells[self.current_cell]["enabled"] = enabled
 
-        print(
-            f"Cellule {self.current_cell} "
-            f"activée : {enabled}"
-        )
+        print(f"Cellule {self.current_cell} activée : {enabled}")
 
         self.save_grid_config()
 
@@ -1268,11 +1016,7 @@ class MainWindow(QMainWindow):
             self.last_motion_time = current_time
 
             # Déclenchement après plusieurs images consécutives
-            if (
-                not self.event_active
-                and self.motion_frame_count
-                >= self.required_motion_frames
-            ):
+            if not self.event_active and self.motion_frame_count >= self.required_motion_frames:
                 self.event_active = True
                 self.on_event_started()
 
@@ -1284,47 +1028,30 @@ class MainWindow(QMainWindow):
             if (
                 self.event_active
                 and self.last_motion_time is not None
-                and current_time - self.last_motion_time
-                >= self.no_motion_delay
+                and current_time - self.last_motion_time >= self.no_motion_delay
             ):
                 self.event_active = False
                 self.on_event_ended()
 
         # Mise à jour de l'interface selon l'état stabilisé
         if self.event_active:
-            self.event_status_label.setText(
-                "État : MOUVEMENT DÉTECTÉ"
-            )
+            self.event_status_label.setText("État : MOUVEMENT DÉTECTÉ")
 
-            self.event_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.event_status_label.setStyleSheet("font-weight: bold; color: red;")
 
         elif triggered_count > 0:
-            self.event_status_label.setText(
-                "État : confirmation en cours…"
-            )
+            self.event_status_label.setText("État : confirmation en cours…")
 
-            self.event_status_label.setStyleSheet(
-                "font-weight: bold; color: orange;"
-            )
+            self.event_status_label.setStyleSheet("font-weight: bold; color: orange;")
 
         else:
-            self.event_status_label.setText(
-                "État : aucun mouvement"
-            )
+            self.event_status_label.setText("État : aucun mouvement")
 
-            self.event_status_label.setStyleSheet(
-                "font-weight: bold; color: green;"
-            )
+            self.event_status_label.setStyleSheet("font-weight: bold; color: green;")
 
-        self.triggered_cells_label.setText(
-            f"Cellules déclenchées : {triggered_count}"
-        )
+        self.triggered_cells_label.setText(f"Cellules déclenchées : {triggered_count}")
 
-        self.max_motion_label.setText(
-            f"Mouvement maximal : {max_motion:.1f} %"
-        )
+        self.max_motion_label.setText(f"Mouvement maximal : {max_motion:.1f} %")
 
         return {
             "triggered_count": triggered_count,
@@ -1332,56 +1059,32 @@ class MainWindow(QMainWindow):
         }
 
     def on_display_mode_changed(self):
-        display_mode = (
-            self.display_mode_combo.currentData()
-        )
+        display_mode = self.display_mode_combo.currentData()
 
-        self.video_widget.set_display_mode(
-            display_mode
-        )
+        self.video_widget.set_display_mode(display_mode)
 
     def open_settings_dialog(self, initial_tab="station"):
         timer_was_active = self.timer.isActive()
 
-        ic4_devices = (
-            self.camera_manager
-            .get_available_ic4_devices()
-        )
+        ic4_devices = self.camera_manager.get_available_ic4_devices()
 
-        actual_settings = (
-            self.camera_manager.get_actual_settings()
-        )
+        actual_settings = self.camera_manager.get_actual_settings()
 
-        camera_capabilities = (
-            self.camera_manager.get_camera_capabilities()
-        )
+        camera_capabilities = self.camera_manager.get_camera_capabilities()
 
         if timer_was_active:
-            self.logger.debug(
-                "Suspension de l'acquisition pendant "
-                "l'ouverture des paramètres."
-            )
+            self.logger.debug("Suspension de l'acquisition pendant l'ouverture des paramètres.")
 
             self.timer.stop()
 
         try:
             dialog = SettingsDialog(
                 station_name=self.station_name,
-                recordings_directory=str(
-                    self.recordings_directory
-                ),
-                snapshots_enabled=(
-                    self.snapshots_enabled
-                ),
-                disk_warning_percent=(
-                    self.disk_warning_percent
-                ),
-                disk_stop_percent=(
-                    self.disk_stop_percent
-                ),
-                max_video_duration_minutes=(
-                    self.max_video_duration_minutes
-                ),
+                recordings_directory=str(self.recordings_directory),
+                snapshots_enabled=(self.snapshots_enabled),
+                disk_warning_percent=(self.disk_warning_percent),
+                disk_stop_percent=(self.disk_stop_percent),
+                max_video_duration_minutes=(self.max_video_duration_minutes),
                 camera_backend=self.camera_backend,
                 camera_serial=self.camera_serial,
                 ic4_devices=ic4_devices,
@@ -1389,21 +1092,13 @@ class MainWindow(QMainWindow):
                 camera_width=self.camera_width,
                 camera_height=self.camera_height,
                 camera_fps=self.camera_fps,
-
                 camera_actual_width=actual_settings["width"],
                 camera_actual_height=actual_settings["height"],
                 camera_actual_fps=actual_settings["fps"],
                 camera_capabilities=camera_capabilities,
-
-                camera_exposure_auto=(
-                    self.camera_exposure_auto
-                ),
-                camera_exposure_time=(
-                    self.camera_exposure_time
-                ),
-                camera_gain_auto=(
-                    self.camera_gain_auto
-                ),
+                camera_exposure_auto=(self.camera_exposure_auto),
+                camera_exposure_time=(self.camera_exposure_time),
+                camera_gain_auto=(self.camera_gain_auto),
                 camera_gain=self.camera_gain,
                 initial_tab=initial_tab,
                 parent=self,
@@ -1411,26 +1106,18 @@ class MainWindow(QMainWindow):
 
             result = dialog.exec()
 
-            if (
-                result
-                != QDialog.DialogCode.Accepted
-            ):
+            if result != QDialog.DialogCode.Accepted:
                 return
 
             settings = dialog.get_settings()
 
-            self.apply_general_settings(
-                settings
-            )
+            self.apply_general_settings(settings)
 
         finally:
             if timer_was_active:
                 self.timer.start()
 
-                self.logger.debug(
-                    "Reprise de l'acquisition après "
-                    "fermeture des paramètres."
-                )
+                self.logger.debug("Reprise de l'acquisition après fermeture des paramètres.")
 
     def apply_general_settings(self, settings):
         # Les réglages de détection et le pré-buffer sont gérés
@@ -1472,13 +1159,9 @@ class MainWindow(QMainWindow):
             ),
         )
 
-        self.disk_warning_percent = (
-            new_disk_warning_percent
-        )
+        self.disk_warning_percent = new_disk_warning_percent
 
-        self.disk_stop_percent = (
-            new_disk_stop_percent
-        )
+        self.disk_stop_percent = new_disk_stop_percent
 
         new_max_video_duration_minutes = int(
             settings.get(
@@ -1495,34 +1178,29 @@ class MainWindow(QMainWindow):
             ),
         )
 
-        self.max_video_duration_minutes = (
-            new_max_video_duration_minutes
-        )
+        self.max_video_duration_minutes = new_max_video_duration_minutes
 
-        self.max_video_duration_seconds = (
-            self.max_video_duration_minutes
-            * 60.0
-        )
+        self.max_video_duration_seconds = self.max_video_duration_minutes * 60.0
 
-        self.video_recorder.set_max_video_duration_seconds(
-            self.max_video_duration_seconds
-        )
+        self.video_recorder.set_max_video_duration_seconds(self.max_video_duration_seconds)
 
-        new_station_name = str(
-            settings["station_name"]
-        ).strip()
+        new_station_name = str(settings["station_name"]).strip()
 
         if not new_station_name:
             new_station_name = "Station"
 
         self.station_name = new_station_name
 
-        new_camera_backend = str(
-            settings.get(
-                "camera_backend",
-                "opencv",
+        new_camera_backend = (
+            str(
+                settings.get(
+                    "camera_backend",
+                    "opencv",
+                )
             )
-        ).strip().lower()
+            .strip()
+            .lower()
+        )
 
         if new_camera_backend not in (
             "opencv",
@@ -1530,36 +1208,24 @@ class MainWindow(QMainWindow):
         ):
             new_camera_backend = "opencv"
 
-        new_camera_serial = settings.get(
-            "camera_serial"
-        )
+        new_camera_serial = settings.get("camera_serial")
 
         if new_camera_serial is not None:
-            new_camera_serial = str(
-                new_camera_serial
-            ).strip()
+            new_camera_serial = str(new_camera_serial).strip()
 
             if not new_camera_serial:
                 new_camera_serial = None
 
         if new_camera_backend == "opencv":
             new_camera_serial = None
-        
-        new_camera_index = int(
-            settings["camera_index"]
-        )
 
-        new_camera_width = int(
-            settings["camera_width"]
-        )
+        new_camera_index = int(settings["camera_index"])
 
-        new_camera_height = int(
-            settings["camera_height"]
-        )
+        new_camera_width = int(settings["camera_width"])
 
-        new_camera_fps = float(
-            settings["camera_fps"]
-        )
+        new_camera_height = int(settings["camera_height"])
+
+        new_camera_fps = float(settings["camera_fps"])
 
         new_camera_exposure_auto = bool(
             settings.get(
@@ -1596,71 +1262,38 @@ class MainWindow(QMainWindow):
         )
 
         camera_changed = (
-            new_camera_backend
-            != self.camera_backend
-            or new_camera_serial
-            != self.camera_serial
-            or new_camera_index
-            != self.camera_index
-            or new_camera_width
-            != self.camera_width
-            or new_camera_height
-            != self.camera_height
-            or new_camera_fps
-            != self.camera_fps
-            or new_camera_exposure_auto
-            != self.camera_exposure_auto
-            or new_camera_exposure_time
-            != self.camera_exposure_time
-            or new_camera_gain_auto
-            != self.camera_gain_auto
-            or new_camera_gain
-            != self.camera_gain
+            new_camera_backend != self.camera_backend
+            or new_camera_serial != self.camera_serial
+            or new_camera_index != self.camera_index
+            or new_camera_width != self.camera_width
+            or new_camera_height != self.camera_height
+            or new_camera_fps != self.camera_fps
+            or new_camera_exposure_auto != self.camera_exposure_auto
+            or new_camera_exposure_time != self.camera_exposure_time
+            or new_camera_gain_auto != self.camera_gain_auto
+            or new_camera_gain != self.camera_gain
         )
 
+        self.camera_backend = new_camera_backend
 
+        self.camera_serial = new_camera_serial
 
-        self.camera_backend = (
-            new_camera_backend
-        )
+        self.camera_index = new_camera_index
 
-        self.camera_serial = (
-            new_camera_serial
-        )
+        self.camera_width = new_camera_width
 
-        self.camera_index = (
-            new_camera_index
-        )
+        self.camera_height = new_camera_height
 
-        self.camera_width = (
-            new_camera_width
-        )
+        self.camera_fps = new_camera_fps
 
-        self.camera_height = (
-            new_camera_height
-        )
+        self.camera_exposure_auto = new_camera_exposure_auto
 
-        self.camera_fps = (
-            new_camera_fps
-        )
+        self.camera_exposure_time = new_camera_exposure_time
 
-        self.camera_exposure_auto = (
-            new_camera_exposure_auto
-        )
+        self.camera_gain_auto = new_camera_gain_auto
 
-        self.camera_exposure_time = (
-            new_camera_exposure_time
-        )
+        self.camera_gain = new_camera_gain
 
-        self.camera_gain_auto = (
-            new_camera_gain_auto
-        )
-
-        self.camera_gain = (
-            new_camera_gain
-        )
-
- 
         requested_recordings_directory = str(
             settings.get(
                 "recordings_directory",
@@ -1669,9 +1302,7 @@ class MainWindow(QMainWindow):
         ).strip()
 
         if not requested_recordings_directory:
-            requested_recordings_directory = str(
-                self.recordings_directory
-            )
+            requested_recordings_directory = str(self.recordings_directory)
 
         try:
             (
@@ -1684,8 +1315,7 @@ class MainWindow(QMainWindow):
 
         except OSError as error:
             self.logger.error(
-                "Impossible d'utiliser le dossier "
-                "d'enregistrement demandé : %s",
+                "Impossible d'utiliser le dossier d'enregistrement demandé : %s",
                 error,
             )
 
@@ -1699,16 +1329,11 @@ class MainWindow(QMainWindow):
                 "conservé.",
             )
 
-            new_recordings_directory = (
-                self.recordings_directory
-            )
+            new_recordings_directory = self.recordings_directory
 
             directory_was_replaced = False
 
-        recordings_directory_changed = (
-            new_recordings_directory
-            != self.recordings_directory
-        )
+        recordings_directory_changed = new_recordings_directory != self.recordings_directory
 
         if directory_was_replaced:
             QMessageBox.warning(
@@ -1722,22 +1347,14 @@ class MainWindow(QMainWindow):
             )
 
         if recordings_directory_changed:
-            previous_recordings_directory = (
-                self.recordings_directory
-            )
+            previous_recordings_directory = self.recordings_directory
 
-            self.recordings_directory = (
-                new_recordings_directory
-            )
+            self.recordings_directory = new_recordings_directory
 
-            directory_applied = (
-                self.apply_recordings_directory()
-            )
+            directory_applied = self.apply_recordings_directory()
 
             if not directory_applied:
-                self.recordings_directory = (
-                    previous_recordings_directory
-                )
+                self.recordings_directory = previous_recordings_directory
 
                 self.apply_recordings_directory()
 
@@ -1760,54 +1377,28 @@ class MainWindow(QMainWindow):
 
         print("Paramètres généraux appliqués :")
 
-        print(
-            f"- Station : {self.station_name}"
-        )
+        print(f"- Station : {self.station_name}")
 
-        print(
-            f"- Seuil pixel : "
-            f"{self.motion_detector.pixel_threshold}"
-        )
+        print(f"- Seuil pixel : {self.motion_detector.pixel_threshold}")
 
-        print(
-            f"- Détection : "
-            f"{self.motion_detector.get_settings()}"
-        )
+        print(f"- Détection : {self.motion_detector.get_settings()}")
 
-        print(
-            f"- Images de confirmation : "
-            f"{self.required_motion_frames}"
-        )
+        print(f"- Images de confirmation : {self.required_motion_frames}")
 
-        print(
-            f"- Délai de fin : "
-            f"{self.no_motion_delay:.1f} s"
-        )
+        print(f"- Délai de fin : {self.no_motion_delay:.1f} s")
 
-        print(
-            f"- Pré-buffer : "
-            f"{self.pre_event_seconds:.1f} s"
-        )
+        print(f"- Pré-buffer : {self.pre_event_seconds:.1f} s")
 
-        print(
-            "- Banque d'images : "
-            f"{'activée' if self.snapshots_enabled else 'désactivée'}"
-        )
-        
+        print(f"- Banque d'images : {'activée' if self.snapshots_enabled else 'désactivée'}")
+
     def restart_camera(self):
         self.timer.stop()
 
         if self.video_recorder.is_recording:
-            saved_path = (
-                self.video_recorder.stop()
-            )
+            saved_path = self.video_recorder.stop()
 
             if saved_path is not None:
-                print(
-                    "Vidéo finalisée avant le "
-                    "redémarrage caméra : "
-                    f"{saved_path}"
-                )
+                print(f"Vidéo finalisée avant le redémarrage caméra : {saved_path}")
 
         self.event_active = False
         self.motion_frame_count = 0
@@ -1817,34 +1408,23 @@ class MainWindow(QMainWindow):
         self.motion_detector.reset()
         self.frame_buffer.clear()
 
-        camera_opened = (
-            self.camera_manager.restart(
-                camera_index=self.camera_index,
-                requested_width=self.camera_width,
-                requested_height=self.camera_height,
-                requested_fps=self.camera_fps,
-                camera_backend=self.camera_backend,
-                camera_serial=self.camera_serial,
-                exposure_auto=(
-                    self.camera_exposure_auto
-                ),
-                exposure_time=(
-                    self.camera_exposure_time
-                ),
-                gain_auto=(
-                    self.camera_gain_auto
-                ),
-                gain=self.camera_gain,
-                    )
+        camera_opened = self.camera_manager.restart(
+            camera_index=self.camera_index,
+            requested_width=self.camera_width,
+            requested_height=self.camera_height,
+            requested_fps=self.camera_fps,
+            camera_backend=self.camera_backend,
+            camera_serial=self.camera_serial,
+            exposure_auto=(self.camera_exposure_auto),
+            exposure_time=(self.camera_exposure_time),
+            gain_auto=(self.camera_gain_auto),
+            gain=self.camera_gain,
         )
 
         self.update_camera_settings_status()
 
         if camera_opened:
-            actual_settings = (
-                self.camera_manager
-                .get_actual_settings()
-            )
+            actual_settings = self.camera_manager.get_actual_settings()
 
             print(
                 "Caméra redémarrée : "
@@ -1854,10 +1434,7 @@ class MainWindow(QMainWindow):
             )
 
         else:
-            self.video_widget.setText(
-                "Caméra indisponible\n"
-                f"{self.camera_manager.last_error}"
-            )
+            self.video_widget.setText(f"Caméra indisponible\n{self.camera_manager.last_error}")
 
             self.logger.warning(
                 "Impossible de redémarrer la caméra : %s",
@@ -1875,29 +1452,19 @@ class MainWindow(QMainWindow):
 
         except OSError as error:
             self.logger.error(
-                "Impossible de créer le dossier "
-                "d'enregistrement : %s",
+                "Impossible de créer le dossier d'enregistrement : %s",
                 error,
             )
 
             self.recording_enabled = False
 
-            self.recording_status_label.setText(
-                "Enregistrement automatique : "
-                "DOSSIER INDISPONIBLE"
-            )
+            self.recording_status_label.setText("Enregistrement automatique : DOSSIER INDISPONIBLE")
 
-            self.recording_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
 
-            self.start_recording_button.setEnabled(
-                True
-            )
+            self.start_recording_button.setEnabled(True)
 
-            self.stop_recording_button.setEnabled(
-                False
-            )
+            self.stop_recording_button.setEnabled(False)
 
             return False
 
@@ -1907,33 +1474,19 @@ class MainWindow(QMainWindow):
             saved_path = self.video_recorder.stop()
 
             if saved_path is not None:
-                print(
-                    "Vidéo finalisée avant le changement "
-                    "de dossier : "
-                    f"{saved_path}"
-                )
+                print(f"Vidéo finalisée avant le changement de dossier : {saved_path}")
 
             self.event_active = False
             self.motion_frame_count = 0
             self.last_motion_time = None
 
-        self.video_recorder.recordings_directory = (
-            self.recordings_directory
-        )
+        self.video_recorder.recordings_directory = self.recordings_directory
 
-        print(
-            "Nouveau dossier d'enregistrement : "
-            f"{self.recordings_directory}"
-        )
+        print(f"Nouveau dossier d'enregistrement : {self.recordings_directory}")
 
-        self.logs_directory = (
-            self.recordings_directory
-            / "logs"
-        )
+        self.logs_directory = self.recordings_directory / "logs"
 
-        self.logger = setup_logging(
-            self.logs_directory
-        )
+        self.logger = setup_logging(self.logs_directory)
 
         self.logger.info(
             "Dossier d'enregistrement modifié : %s",
@@ -1947,7 +1500,7 @@ class MainWindow(QMainWindow):
             self.last_disk_status = None
             self.check_disk_usage()
 
-        return True    
+        return True
 
     def reset_snapshot_state(self):
         self.best_snapshot_frame = None
@@ -1958,20 +1511,14 @@ class MainWindow(QMainWindow):
             return None
 
         if self.best_snapshot_frame is None:
-            print(
-                "Aucune image disponible pour "
-                "la banque d'images."
-            )
+            print("Aucune image disponible pour la banque d'images.")
 
             return None
 
         video_path = self.video_recorder.output_path
 
         if video_path is None:
-            print(
-                "Impossible de créer le snapshot : "
-                "aucun fichier vidéo actif."
-            )
+            print("Impossible de créer le snapshot : aucun fichier vidéo actif.")
 
             return None
 
@@ -1980,13 +1527,9 @@ class MainWindow(QMainWindow):
         #
         # Le snapshot sera dans :
         # station/date/snapshots/image.jpg
-        day_directory = (
-            video_path.parent.parent
-        )
+        day_directory = video_path.parent.parent
 
-        snapshots_directory = (
-            day_directory / "snapshots"
-        )
+        snapshots_directory = day_directory / "snapshots"
 
         try:
             snapshots_directory.mkdir(
@@ -1995,22 +1538,13 @@ class MainWindow(QMainWindow):
             )
 
         except OSError as error:
-            print(
-                "Impossible de créer le dossier "
-                f"des snapshots : {error}"
-            )
+            print(f"Impossible de créer le dossier des snapshots : {error}")
 
             return None
 
-        snapshot_filename = (
-            f"{video_path.stem}"
-            "_max_motion.jpg"
-        )
+        snapshot_filename = f"{video_path.stem}_max_motion.jpg"
 
-        snapshot_path = (
-            snapshots_directory
-            / snapshot_filename
-        )
+        snapshot_path = snapshots_directory / snapshot_filename
 
         saved = cv2.imwrite(
             str(snapshot_path),
@@ -2022,22 +1556,13 @@ class MainWindow(QMainWindow):
         )
 
         if not saved:
-            print(
-                "Impossible d'enregistrer l'image : "
-                f"{snapshot_path}"
-            )
+            print(f"Impossible d'enregistrer l'image : {snapshot_path}")
 
             return None
 
-        print(
-            "Image ajoutée à la banque : "
-            f"{snapshot_path}"
-        )
+        print(f"Image ajoutée à la banque : {snapshot_path}")
 
-        print(
-            "Score de mouvement de l'image : "
-            f"{self.best_snapshot_score:.1f} %"
-        )
+        print(f"Score de mouvement de l'image : {self.best_snapshot_score:.1f} %")
 
         return snapshot_path
 
@@ -2083,9 +1608,7 @@ class MainWindow(QMainWindow):
         - l'espace disponible ;
         - le pourcentage utilisé.
         """
-        recordings_directory = Path(
-            self.recordings_directory
-        )
+        recordings_directory = Path(self.recordings_directory)
 
         # Le dossier doit normalement déjà exister grâce à
         # apply_recordings_directory(). Cette sécurité permet
@@ -2093,34 +1616,19 @@ class MainWindow(QMainWindow):
         existing_directory = recordings_directory
 
         while not existing_directory.exists():
-            parent_directory = (
-                existing_directory.parent
-            )
+            parent_directory = existing_directory.parent
 
             if parent_directory == existing_directory:
-                raise OSError(
-                    "Aucun dossier existant trouvé pour "
-                    f"{recordings_directory}"
-                )
+                raise OSError(f"Aucun dossier existant trouvé pour {recordings_directory}")
 
-            existing_directory = (
-                parent_directory
-            )
+            existing_directory = parent_directory
 
-        disk_usage = shutil.disk_usage(
-            existing_directory
-        )
+        disk_usage = shutil.disk_usage(existing_directory)
 
         if disk_usage.total <= 0:
-            raise OSError(
-                "La taille totale du disque est invalide."
-            )
+            raise OSError("La taille totale du disque est invalide.")
 
-        used_percent = (
-            disk_usage.used
-            / disk_usage.total
-            * 100.0
-        )
+        used_percent = disk_usage.used / disk_usage.total * 100.0
 
         return {
             "total": disk_usage.total,
@@ -2139,13 +1647,9 @@ class MainWindow(QMainWindow):
             disk_usage = self.get_disk_usage()
 
         except OSError as error:
-            self.disk_status_label.setText(
-                "Disque : état indisponible"
-            )
+            self.disk_status_label.setText("Disque : état indisponible")
 
-            self.disk_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.disk_status_label.setStyleSheet("font-weight: bold; color: red;")
 
             if self.last_disk_status != "error":
                 self.logger.error(
@@ -2157,36 +1661,25 @@ class MainWindow(QMainWindow):
 
             self.set_disk_recording_blocked(
                 True,
-                reason=(
-                    "Impossible de vérifier l'espace disque."
-                ),
+                reason=("Impossible de vérifier l'espace disque."),
             )
 
             return
 
-        used_percent = float(
-            disk_usage["used_percent"]
-        )
+        used_percent = float(disk_usage["used_percent"])
 
-        free_text = self.format_disk_size(
-            disk_usage["free"]
-        )
+        free_text = self.format_disk_size(disk_usage["free"])
 
-        total_text = self.format_disk_size(
-            disk_usage["total"]
-        )
+        total_text = self.format_disk_size(disk_usage["total"])
 
         self.disk_status_label.setText(
-            f"Disque : {used_percent:.1f} % utilisé\n"
-            f"Disponible : {free_text} sur {total_text}"
+            f"Disque : {used_percent:.1f} % utilisé\nDisponible : {free_text} sur {total_text}"
         )
 
         if used_percent >= self.disk_stop_percent:
             disk_status = "critical"
 
-            self.disk_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.disk_status_label.setStyleSheet("font-weight: bold; color: red;")
 
             if self.last_disk_status != disk_status:
                 self.logger.error(
@@ -2200,18 +1693,13 @@ class MainWindow(QMainWindow):
 
             self.set_disk_recording_blocked(
                 True,
-                reason=(
-                    "Espace disque insuffisant "
-                    f"({used_percent:.1f} % utilisé)."
-                ),
+                reason=(f"Espace disque insuffisant ({used_percent:.1f} % utilisé)."),
             )
 
         elif used_percent >= self.disk_warning_percent:
             disk_status = "warning"
 
-            self.disk_status_label.setStyleSheet(
-                "font-weight: bold; color: orange;"
-            )
+            self.disk_status_label.setStyleSheet("font-weight: bold; color: orange;")
 
             if self.last_disk_status != disk_status:
                 self.logger.warning(
@@ -2224,16 +1712,12 @@ class MainWindow(QMainWindow):
                 )
 
             # Le seuil critique n'est plus atteint.
-            self.set_disk_recording_blocked(
-                False
-            )
+            self.set_disk_recording_blocked(False)
 
         else:
             disk_status = "normal"
 
-            self.disk_status_label.setStyleSheet(
-                "font-weight: bold; color: green;"
-            )
+            self.disk_status_label.setStyleSheet("font-weight: bold; color: green;")
 
             if self.last_disk_status in (
                 "warning",
@@ -2241,15 +1725,12 @@ class MainWindow(QMainWindow):
                 "error",
             ):
                 self.logger.info(
-                    "Espace disque revenu à un niveau normal | "
-                    "occupation=%.1f %% | disponible=%s",
+                    "Espace disque revenu à un niveau normal | occupation=%.1f %% | disponible=%s",
                     used_percent,
                     free_text,
                 )
 
-            self.set_disk_recording_blocked(
-                False
-            )
+            self.set_disk_recording_blocked(False)
 
         self.last_disk_status = disk_status
 
@@ -2265,33 +1746,21 @@ class MainWindow(QMainWindow):
         Le choix manuel de l'utilisateur est conservé dans
         self.recording_enabled.
         """
-        blocked = bool(
-            blocked
-        )
+        blocked = bool(blocked)
 
-        state_changed = (
-            blocked
-            != self.disk_recording_blocked
-        )
+        state_changed = blocked != self.disk_recording_blocked
 
-        self.disk_recording_blocked = (
-            blocked
-        )
+        self.disk_recording_blocked = blocked
 
         if blocked:
             if self.video_recorder.is_recording:
                 self.logger.warning(
-                    "Finalisation de la vidéo en cours "
-                    "en raison de l'état du disque."
+                    "Finalisation de la vidéo en cours en raison de l'état du disque."
                 )
 
-                snapshot_path = (
-                    self.save_event_snapshot()
-                )
+                snapshot_path = self.save_event_snapshot()
 
-                saved_path = (
-                    self.video_recorder.stop()
-                )
+                saved_path = self.video_recorder.stop()
 
                 if saved_path is not None:
                     self.logger.info(
@@ -2301,42 +1770,29 @@ class MainWindow(QMainWindow):
 
                 if snapshot_path is not None:
                     self.logger.info(
-                        "Snapshot sauvegardé avant "
-                        "saturation : %s",
+                        "Snapshot sauvegardé avant saturation : %s",
                         snapshot_path,
                     )
 
-            self.recording_status_label.setText(
-                "Enregistrement automatique : "
-                "BLOQUÉ PAR LE DISQUE"
-            )
+            self.recording_status_label.setText("Enregistrement automatique : BLOQUÉ PAR LE DISQUE")
 
-            self.recording_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
 
-            self.start_recording_button.setEnabled(
-                False
-            )
+            self.start_recording_button.setEnabled(False)
 
-            self.stop_recording_button.setEnabled(
-                False
-            )
+            self.stop_recording_button.setEnabled(False)
 
             if state_changed:
                 self.logger.error(
                     "Enregistrements bloqués : %s",
-                    reason
-                    or "espace disque insuffisant",
+                    reason or "espace disque insuffisant",
                 )
 
             return
 
         # Le disque est de nouveau utilisable.
         if state_changed:
-            self.logger.info(
-                "Blocage des enregistrements par le disque levé."
-            )
+            self.logger.info("Blocage des enregistrements par le disque levé.")
 
         self.update_recording_controls()
 
@@ -2346,118 +1802,64 @@ class MainWindow(QMainWindow):
         du choix de l'utilisateur et de l'état du disque.
         """
         if self.disk_recording_blocked:
-            self.recording_status_label.setText(
-                "Enregistrement automatique : "
-                "BLOQUÉ PAR LE DISQUE"
-            )
+            self.recording_status_label.setText("Enregistrement automatique : BLOQUÉ PAR LE DISQUE")
 
-            self.recording_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
 
-            self.start_recording_button.setEnabled(
-                False
-            )
+            self.start_recording_button.setEnabled(False)
 
-            self.stop_recording_button.setEnabled(
-                False
-            )
+            self.stop_recording_button.setEnabled(False)
 
         elif self.recording_enabled:
-            self.recording_status_label.setText(
-                "Enregistrement automatique : ACTIVÉ"
-            )
+            self.recording_status_label.setText("Enregistrement automatique : ACTIVÉ")
 
-            self.recording_status_label.setStyleSheet(
-                "font-weight: bold; color: green;"
-            )
+            self.recording_status_label.setStyleSheet("font-weight: bold; color: green;")
 
-            self.start_recording_button.setEnabled(
-                False
-            )
+            self.start_recording_button.setEnabled(False)
 
-            self.stop_recording_button.setEnabled(
-                True
-            )
+            self.stop_recording_button.setEnabled(True)
 
         else:
-            self.recording_status_label.setText(
-                "Enregistrement automatique : ARRÊTÉ"
-            )
+            self.recording_status_label.setText("Enregistrement automatique : ARRÊTÉ")
 
-            self.recording_status_label.setStyleSheet(
-                "font-weight: bold; color: red;"
-            )
+            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
 
-            self.start_recording_button.setEnabled(
-                True
-            )
+            self.start_recording_button.setEnabled(True)
 
-            self.stop_recording_button.setEnabled(
-                False
-            )
+            self.stop_recording_button.setEnabled(False)
 
     def update_camera_settings_status(self):
         if not self.camera_manager.is_open:
-            self.camera_settings_status_label.setText(
-                "Caméra déconnectée"
-            )
+            self.camera_settings_status_label.setText("Caméra déconnectée")
 
-            self.camera_settings_status_label.setStyleSheet(
-                "color: #c62828;"
-            )
+            self.camera_settings_status_label.setStyleSheet("color: #c62828;")
 
             return
 
-        actual_settings = (
-            self.camera_manager.get_actual_settings()
-        )
+        actual_settings = self.camera_manager.get_actual_settings()
 
-        actual_width = int(
-            actual_settings.get("width", 0)
-        )
+        actual_width = int(actual_settings.get("width", 0))
 
-        actual_height = int(
-            actual_settings.get("height", 0)
-        )
+        actual_height = int(actual_settings.get("height", 0))
 
-        actual_fps = float(
-            actual_settings.get("fps", 0.0)
-        )
+        actual_fps = float(actual_settings.get("fps", 0.0))
 
-        requested_width = int(
-            self.camera_manager.requested_width
-        )
+        requested_width = int(self.camera_manager.requested_width)
 
-        requested_height = int(
-            self.camera_manager.requested_height
-        )
+        requested_height = int(self.camera_manager.requested_height)
 
-        requested_fps = float(
-            self.camera_manager.requested_fps
-        )
+        requested_fps = float(self.camera_manager.requested_fps)
 
-        resolution_matches = (
-            actual_width == requested_width
-            and actual_height == requested_height
-        )
+        resolution_matches = actual_width == requested_width and actual_height == requested_height
 
-        fps_matches = (
-            actual_fps <= 0
-            or abs(
-                actual_fps - requested_fps
-            ) <= 0.5
-        )
+        fps_matches = actual_fps <= 0 or abs(actual_fps - requested_fps) <= 0.5
 
         if actual_width <= 0 or actual_height <= 0:
             self.camera_settings_status_label.setText(
-                "Caméra ouverte\n"
-                "Résolution réelle en attente..."
+                "Caméra ouverte\nRésolution réelle en attente..."
             )
 
-            self.camera_settings_status_label.setStyleSheet(
-                "color: #616161;"
-            )
+            self.camera_settings_status_label.setStyleSheet("color: #616161;")
 
             return
 
@@ -2471,20 +1873,15 @@ class MainWindow(QMainWindow):
         )
 
         if resolution_matches and fps_matches:
-            self.camera_settings_status_label.setStyleSheet(
-                "color: #2e7d32;"
-            )
+            self.camera_settings_status_label.setStyleSheet("color: #2e7d32;")
 
             self.camera_settings_status_label.setToolTip(
                 "Les paramètres demandés ont été appliqués."
             )
 
         else:
-            self.camera_settings_status_label.setStyleSheet(
-                "color: #ef6c00;"
-            )
+            self.camera_settings_status_label.setStyleSheet("color: #ef6c00;")
 
             self.camera_settings_status_label.setToolTip(
-                "La caméra ou son pilote a ajusté au moins "
-                "un des paramètres demandés."
+                "La caméra ou son pilote a ajusté au moins un des paramètres demandés."
             )

@@ -8,12 +8,10 @@ import smtplib
 import ssl
 import subprocess
 import sys
-
 from datetime import date, datetime, time, timedelta
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_DIRECTORY = PROJECT_ROOT / "src"
@@ -47,6 +45,7 @@ JSON_EXTENSIONS = {
 # Chemins compatibles Debian et Windows
 # ============================================================
 
+
 def get_config_directory() -> Path:
     """
     Retourne le dossier utilisateur de configuration.
@@ -64,50 +63,31 @@ def get_config_directory() -> Path:
         if local_app_data:
             return Path(local_app_data) / "OpenFishCounter"
 
-        return (
-            Path.home()
-            / "AppData"
-            / "Local"
-            / "OpenFishCounter"
-        )
+        return Path.home() / "AppData" / "Local" / "OpenFishCounter"
 
     xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
 
     if xdg_config_home:
-        return (
-            Path(xdg_config_home)
-            / "open-fish-counter"
-        )
+        return Path(xdg_config_home) / "open-fish-counter"
 
-    return (
-        Path.home()
-        / ".config"
-        / "open-fish-counter"
-    )
+    return Path.home() / ".config" / "open-fish-counter"
 
 
 CONFIG_DIRECTORY = get_config_directory()
 
-CONFIG_FILE = (
-    CONFIG_DIRECTORY
-    / "grid_config.json"
-)
+CONFIG_FILE = CONFIG_DIRECTORY / "grid_config.json"
 
-MAIL_ENV_FILE = (
-    CONFIG_DIRECTORY
-    / "mail.env"
-)
+MAIL_ENV_FILE = CONFIG_DIRECTORY / "mail.env"
 
 
 # ============================================================
 # Chargement des fichiers de configuration
 # ============================================================
 
+
 def load_json_file(path: Path) -> dict[str, Any]:
     if not path.is_file():
-        raise FileNotFoundError(
-            f"Fichier de configuration introuvable : {path}"
-        )
+        raise FileNotFoundError(f"Fichier de configuration introuvable : {path}")
 
     with path.open(
         "r",
@@ -116,9 +96,7 @@ def load_json_file(path: Path) -> dict[str, Any]:
         data = json.load(file)
 
     if not isinstance(data, dict):
-        raise ValueError(
-            f"Format de configuration incorrect : {path}"
-        )
+        raise ValueError(f"Format de configuration incorrect : {path}")
 
     return data
 
@@ -135,9 +113,7 @@ def load_env_file(path: Path) -> dict[str, str]:
     """
 
     if not path.is_file():
-        raise FileNotFoundError(
-            f"Fichier de configuration mail introuvable : {path}"
-        )
+        raise FileNotFoundError(f"Fichier de configuration mail introuvable : {path}")
 
     values: dict[str, str] = {}
 
@@ -168,11 +144,7 @@ def load_env_file(path: Path) -> dict[str, str]:
             # Autorise éventuellement :
             # VARIABLE="valeur"
             # VARIABLE='valeur'
-            if (
-                len(value) >= 2
-                and value[0] == value[-1]
-                and value[0] in {'"', "'"}
-            ):
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
                 value = value[1:-1]
 
             values[key] = value
@@ -183,6 +155,7 @@ def load_env_file(path: Path) -> dict[str, str]:
 # ============================================================
 # Lecture des paramètres Open Fish Counter
 # ============================================================
+
 
 def get_station_name(
     app_config: dict[str, Any],
@@ -270,12 +243,8 @@ def get_fallback_recording_directory() -> Path:
     if os.name == "nt":
         candidates.extend(
             [
-                Path.home()
-                / "Videos"
-                / "OpenFishCounter",
-
+                Path.home() / "Videos" / "OpenFishCounter",
                 Path("D:/OpenFishCounter"),
-
                 Path("D:/"),
             ]
         )
@@ -283,13 +252,8 @@ def get_fallback_recording_directory() -> Path:
     else:
         candidates.extend(
             [
-                Path.home()
-                / "Vidéos"
-                / "OpenFishCounter",
-
-                Path.home()
-                / "Videos"
-                / "OpenFishCounter",
+                Path.home() / "Vidéos" / "OpenFishCounter",
+                Path.home() / "Videos" / "OpenFishCounter",
             ]
         )
 
@@ -298,27 +262,15 @@ def get_fallback_recording_directory() -> Path:
             return candidate
 
     if os.name == "nt":
-        return (
-            Path.home()
-            / "Videos"
-            / "OpenFishCounter"
-        )
+        return Path.home() / "Videos" / "OpenFishCounter"
 
-    return (
-        Path.home()
-        / "Vidéos"
-        / "OpenFishCounter"
-    )
+    return Path.home() / "Vidéos" / "OpenFishCounter"
 
 
 def get_recording_directory(
     app_config: dict[str, Any],
 ) -> Path:
-    configured_directory = (
-        find_recording_directory_in_config(
-            app_config
-        )
-    )
+    configured_directory = find_recording_directory_in_config(app_config)
 
     if configured_directory is not None:
         return configured_directory
@@ -329,6 +281,7 @@ def get_recording_directory(
 # ============================================================
 # Recherche du dossier de la journée
 # ============================================================
+
 
 def find_day_video_directory(
     recording_directory: Path,
@@ -348,31 +301,18 @@ def find_day_video_directory(
     dans les sous-dossiers immédiats.
     """
 
-    date_directory_name = report_day.strftime(
-        "%Y-%m-%d"
-    )
+    date_directory_name = report_day.strftime("%Y-%m-%d")
 
-    exact_directory = (
-        recording_directory
-        / station_name
-        / date_directory_name
-        / "videos"
-    )
+    exact_directory = recording_directory / station_name / date_directory_name / "videos"
 
     if exact_directory.is_dir():
         return exact_directory
 
     if recording_directory.is_dir():
-        matching_directories = list(
-            recording_directory.glob(
-                f"*/{date_directory_name}/videos"
-            )
-        )
+        matching_directories = list(recording_directory.glob(f"*/{date_directory_name}/videos"))
 
         matching_directories = [
-            directory
-            for directory in matching_directories
-            if directory.is_dir()
+            directory for directory in matching_directories if directory.is_dir()
         ]
 
         if len(matching_directories) == 1:
@@ -386,6 +326,7 @@ def find_day_video_directory(
 # ============================================================
 # Comptage des fichiers de la veille
 # ============================================================
+
 
 def count_daily_files(
     day_video_directory: Path,
@@ -427,6 +368,7 @@ def count_daily_files(
 # État Open Fish Counter
 # ============================================================
 
+
 def run_command(
     command: list[str],
 ) -> tuple[int, str]:
@@ -439,10 +381,7 @@ def run_command(
             timeout=20,
         )
 
-        output = (
-            result.stdout.strip()
-            or result.stderr.strip()
-        )
+        output = result.stdout.strip() or result.stderr.strip()
 
         return result.returncode, output
 
@@ -492,11 +431,7 @@ def get_windows_application_status() -> str:
         ]
     )
 
-    if (
-        return_code == 0
-        and "OpenFishCounter.exe".lower()
-        in output.lower()
-    ):
+    if return_code == 0 and "OpenFishCounter.exe".lower() in output.lower():
         return "OK - application active"
 
     return_code, output = run_command(
@@ -504,20 +439,13 @@ def get_windows_application_status() -> str:
             "wmic",
             "process",
             "where",
-            (
-                "name='python.exe' or "
-                "name='pythonw.exe'"
-            ),
+            ("name='python.exe' or name='pythonw.exe'"),
             "get",
             "CommandLine",
         ]
     )
 
-    if (
-        return_code == 0
-        and "src\\main.py".lower()
-        in output.lower()
-    ):
+    if return_code == 0 and "src\\main.py".lower() in output.lower():
         return "OK - application active depuis Python"
 
     return "ERREUR - application non détectée"
@@ -526,6 +454,7 @@ def get_windows_application_status() -> str:
 # ============================================================
 # Redémarrages systemd de la veille
 # ============================================================
+
 
 def get_linux_restart_count(
     report_day: date,
@@ -538,9 +467,7 @@ def get_linux_restart_count(
         time.min,
     )
 
-    next_day_start = day_start + timedelta(
-        days=1
-    )
+    next_day_start = day_start + timedelta(days=1)
 
     return_code, output = run_command(
         [
@@ -549,13 +476,9 @@ def get_linux_restart_count(
             "-u",
             SERVICE_NAME,
             "--since",
-            day_start.strftime(
-                "%Y-%m-%d %H:%M:%S"
-            ),
+            day_start.strftime("%Y-%m-%d %H:%M:%S"),
             "--until",
-            next_day_start.strftime(
-                "%Y-%m-%d %H:%M:%S"
-            ),
+            next_day_start.strftime("%Y-%m-%d %H:%M:%S"),
             "--no-pager",
             "-o",
             "cat",
@@ -571,12 +494,7 @@ def get_linux_restart_count(
     )
 
     start_count = sum(
-        1
-        for line in output.splitlines()
-        if any(
-            message in line
-            for message in start_messages
-        )
+        1 for line in output.splitlines() if any(message in line for message in start_messages)
     )
 
     # Un démarrage normal n'est pas un redémarrage après incident.
@@ -589,6 +507,7 @@ def get_linux_restart_count(
 # ============================================================
 # Informations système
 # ============================================================
+
 
 def get_disk_information(
     recording_directory: Path,
@@ -608,25 +527,13 @@ def get_disk_information(
 
         disk_path = parent
 
-    disk_usage = shutil.disk_usage(
-        disk_path
-    )
+    disk_usage = shutil.disk_usage(disk_path)
 
-    total_gb = (
-        disk_usage.total
-        / 1024**3
-    )
+    total_gb = disk_usage.total / 1024**3
 
-    free_gb = (
-        disk_usage.free
-        / 1024**3
-    )
+    free_gb = disk_usage.free / 1024**3
 
-    used_percent = (
-        disk_usage.used
-        / disk_usage.total
-        * 100
-    )
+    used_percent = disk_usage.used / disk_usage.total * 100
 
     return (
         total_gb,
@@ -685,59 +592,37 @@ def get_windows_uptime() -> str:
 # Préparation du rapport
 # ============================================================
 
+
 def build_report() -> tuple[str, str]:
-    app_config = load_json_file(
-        CONFIG_FILE
-    )
+    app_config = load_json_file(CONFIG_FILE)
 
-    station_name = get_station_name(
-        app_config
-    )
+    station_name = get_station_name(app_config)
 
-    recording_directory = (
-        get_recording_directory(
-            app_config
-        )
-    )
+    recording_directory = get_recording_directory(app_config)
 
-    report_day = (
-        datetime.now().date()
-        - timedelta(days=1)
-    )
+    report_day = datetime.now().date() - timedelta(days=1)
 
-    day_video_directory = (
-        find_day_video_directory(
-            recording_directory,
-            station_name,
-            report_day,
-        )
+    day_video_directory = find_day_video_directory(
+        recording_directory,
+        station_name,
+        report_day,
     )
 
     (
         video_count,
         json_count,
         last_video,
-    ) = count_daily_files(
-        day_video_directory
-    )
+    ) = count_daily_files(day_video_directory)
 
     (
         total_gb,
         free_gb,
         used_percent,
-    ) = get_disk_information(
-        recording_directory
-    )
+    ) = get_disk_information(recording_directory)
 
-    application_status = (
-        get_application_status()
-    )
+    application_status = get_application_status()
 
-    restart_count = (
-        get_linux_restart_count(
-            report_day
-        )
-    )
+    restart_count = get_linux_restart_count(report_day)
 
     uptime = get_uptime()
 
@@ -747,18 +632,11 @@ def build_report() -> tuple[str, str]:
         last_video_text = last_video.name
 
     if restart_count is None:
-        restart_text = (
-            "Non disponible sur cette plateforme"
-        )
+        restart_text = "Non disponible sur cette plateforme"
     else:
         restart_text = str(restart_count)
 
-    subject = (
-        f"[Open Fish Counter] "
-        f"{station_name} - "
-        f"Rapport du "
-        f"{report_day:%d/%m/%Y}"
-    )
+    subject = f"[Open Fish Counter] {station_name} - Rapport du {report_day:%d/%m/%Y}"
 
     body = f"""Bonjour,
 
@@ -806,13 +684,12 @@ Configuration :
 # Envoi Gmail
 # ============================================================
 
+
 def send_email(
     subject: str,
     body: str,
 ) -> None:
-    mail_config = load_env_file(
-        MAIL_ENV_FILE
-    )
+    mail_config = load_env_file(MAIL_ENV_FILE)
 
     mail_from = mail_config.get(
         "MAIL_FROM",
@@ -832,43 +709,29 @@ def send_email(
         "",
     )
 
-    recipients = [
-        address.strip()
-        for address in mail_to_value.split(",")
-        if address.strip()
-    ]
+    recipients = [address.strip() for address in mail_to_value.split(",") if address.strip()]
 
     if not mail_from:
-        raise ValueError(
-            "MAIL_FROM est absent de mail.env"
-        )
+        raise ValueError("MAIL_FROM est absent de mail.env")
 
     if not recipients:
-        raise ValueError(
-            "MAIL_TO est absent de mail.env"
-        )
+        raise ValueError("MAIL_TO est absent de mail.env")
 
     if not app_password:
-        raise ValueError(
-            "MAIL_APP_PASSWORD est absent de mail.env"
-        )
+        raise ValueError("MAIL_APP_PASSWORD est absent de mail.env")
 
     message = EmailMessage()
 
     message["Subject"] = subject
     message["From"] = mail_from
-    message["To"] = ", ".join(
-        recipients
-    )
+    message["To"] = ", ".join(recipients)
 
     message.set_content(
         body,
         charset="utf-8",
     )
 
-    tls_context = (
-        ssl.create_default_context()
-    )
+    tls_context = ssl.create_default_context()
 
     with smtplib.SMTP(
         SMTP_HOST,
@@ -876,9 +739,7 @@ def send_email(
         timeout=30,
     ) as smtp:
         smtp.ehlo()
-        smtp.starttls(
-            context=tls_context
-        )
+        smtp.starttls(context=tls_context)
         smtp.ehlo()
 
         smtp.login(
@@ -897,6 +758,7 @@ def send_email(
 # Point d'entrée
 # ============================================================
 
+
 def main() -> int:
     try:
         subject, body = build_report()
@@ -909,10 +771,7 @@ def main() -> int:
         # Windows :
         #   python scripts\\daily_report.py --preview
 
-        preview_only = (
-            "--preview"
-            in sys.argv
-        )
+        preview_only = "--preview" in sys.argv
 
         print()
         print(subject)
@@ -920,9 +779,7 @@ def main() -> int:
         print(body)
 
         if preview_only:
-            print(
-                "Mode aperçu : aucun mail envoyé."
-            )
+            print("Mode aperçu : aucun mail envoyé.")
 
             return 0
 
@@ -931,9 +788,7 @@ def main() -> int:
             body,
         )
 
-        print(
-            "Rapport envoyé avec succès."
-        )
+        print("Rapport envoyé avec succès.")
 
         return 0
 
@@ -947,6 +802,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(
-        main()
-    )
+    raise SystemExit(main())

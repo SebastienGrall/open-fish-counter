@@ -1,8 +1,8 @@
-from datetime import datetime, timedelta
-from pathlib import Path
 import json
 import re
 import unicodedata
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import cv2
 
@@ -57,9 +57,7 @@ class VideoRecorder:
         fps=25.0,
         max_video_duration_seconds=600.0,
     ):
-        self.recordings_directory = Path(
-            recordings_directory
-        )
+        self.recordings_directory = Path(recordings_directory)
 
         self.fps = max(0.001, float(fps))
         self.max_video_duration_seconds = max(
@@ -111,9 +109,7 @@ class VideoRecorder:
             return False
 
         if not pre_event_frames:
-            self.logger.warning(
-                "Impossible de démarrer : le pré-buffer est vide."
-            )
+            self.logger.warning("Impossible de démarrer : le pré-buffer est vide.")
             return False
 
         if fps is not None and fps > 0:
@@ -129,34 +125,18 @@ class VideoRecorder:
         self.video_start_time = video_start_time
         self.event_detection_time = datetime.now().astimezone()
 
-        self.station_name = (
-            str(station_name).strip()
-            or "Station"
-        )
-        self.safe_station_name = make_safe_filename(
-            self.station_name
-        )
+        self.station_name = str(station_name).strip() or "Station"
+        self.safe_station_name = make_safe_filename(self.station_name)
 
-        event_timestamp = self.video_start_time.strftime(
-            "%Y%m%d_%H%M%S_%f"
-        )[:-3]
+        event_timestamp = self.video_start_time.strftime("%Y%m%d_%H%M%S_%f")[:-3]
 
-        self.event_id = (
-            f"{self.safe_station_name}_{event_timestamp}"
-        )
+        self.event_id = f"{self.safe_station_name}_{event_timestamp}"
         self.event_base_name = (
-            f"{self.safe_station_name}_"
-            f"{self.video_start_time.strftime('%Y%m%d_%H%M%S')}"
+            f"{self.safe_station_name}_{self.video_start_time.strftime('%Y%m%d_%H%M%S')}"
         )
 
-        station_directory = (
-            self.recordings_directory
-            / self.safe_station_name
-        )
-        day_directory = (
-            station_directory
-            / self.video_start_time.strftime("%Y-%m-%d")
-        )
+        station_directory = self.recordings_directory / self.safe_station_name
+        day_directory = station_directory / self.video_start_time.strftime("%Y-%m-%d")
         self.videos_directory = day_directory / "videos"
         snapshots_directory = day_directory / "snapshots"
 
@@ -169,17 +149,11 @@ class VideoRecorder:
             exist_ok=True,
         )
 
-
         # La durée est figée pour tout l'événement.
-        self.event_max_video_duration_seconds = (
-            self.max_video_duration_seconds
-        )
+        self.event_max_video_duration_seconds = self.max_video_duration_seconds
         self.event_max_frames_per_part = max(
             1,
-            int(round(
-                self.event_max_video_duration_seconds
-                * self.fps
-            )),
+            int(round(self.event_max_video_duration_seconds * self.fps)),
         )
 
         self.event_total_frame_count = 0
@@ -210,10 +184,7 @@ class VideoRecorder:
         if not self.is_recording:
             return False
 
-        if (
-            self.frame_count
-            >= self.event_max_frames_per_part
-        ):
+        if self.frame_count >= self.event_max_frames_per_part:
             if not self._rotate_part():
                 return False
 
@@ -256,23 +227,12 @@ class VideoRecorder:
         self.part_number += 1
         self.frame_count = 0
 
-        self.part_start_time = (
-            self.video_start_time
-            + timedelta(
-                seconds=(
-                    self.event_total_frame_count
-                    / self.fps
-                )
-            )
+        self.part_start_time = self.video_start_time + timedelta(
+            seconds=(self.event_total_frame_count / self.fps)
         )
 
-        filename = (
-            f"{self.event_base_name}_"
-            f"part{self.part_number:03d}.mp4"
-        )
-        self.output_path = (
-            self.videos_directory / filename
-        )
+        filename = f"{self.event_base_name}_part{self.part_number:03d}.mp4"
+        self.output_path = self.videos_directory / filename
 
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
         writer = cv2.VideoWriter(
@@ -294,10 +254,9 @@ class VideoRecorder:
             return False
 
         self.writer = writer
-        
+
         self.logger.info(
-            "Partie vidéo démarrée | event_id=%s | "
-            "partie=%d | fichier=%s",
+            "Partie vidéo démarrée | event_id=%s | partie=%d | fichier=%s",
             self.event_id,
             self.part_number,
             self.output_path,
@@ -306,14 +265,8 @@ class VideoRecorder:
         return True
 
     def _rotate_part(self):
-        next_part_start_time = (
-            self.video_start_time
-            + timedelta(
-                seconds=(
-                    self.event_total_frame_count
-                    / self.fps
-                )
-            )
+        next_part_start_time = self.video_start_time + timedelta(
+            seconds=(self.event_total_frame_count / self.fps)
         )
 
         self._close_current_part(
@@ -346,8 +299,7 @@ class VideoRecorder:
         )
 
         self.logger.info(
-            "Partie vidéo terminée | event_id=%s | "
-            "partie=%d | fichier=%s | images=%d",
+            "Partie vidéo terminée | event_id=%s | partie=%d | fichier=%s | images=%d",
             self.event_id,
             part_number,
             output_path,
@@ -375,18 +327,10 @@ class VideoRecorder:
             "station_name": self.station_name,
             "video_file": output_path.name,
             "part_number": part_number,
-            "event_start_time": self._isoformat(
-                self.video_start_time
-            ),
-            "event_detection_time": self._isoformat(
-                self.event_detection_time
-            ),
-            "video_start_time": self._isoformat(
-                part_start_time
-            ),
-            "video_end_time": self._isoformat(
-                part_end_time
-            ),
+            "event_start_time": self._isoformat(self.video_start_time),
+            "event_detection_time": self._isoformat(self.event_detection_time),
+            "video_start_time": self._isoformat(part_start_time),
+            "video_end_time": self._isoformat(part_end_time),
             "frame_count": frame_count,
             "recording_fps": round(self.fps, 3),
             "frame_width": frame_width,
@@ -398,12 +342,9 @@ class VideoRecorder:
             metadata,
         )
 
-   
     @staticmethod
     def _write_json_atomic(output_path, data):
-        temporary_path = output_path.with_suffix(
-            output_path.suffix + ".tmp"
-        )
+        temporary_path = output_path.with_suffix(output_path.suffix + ".tmp")
 
         with temporary_path.open(
             "w",
@@ -423,9 +364,7 @@ class VideoRecorder:
         if value is None:
             return None
 
-        return value.isoformat(
-            timespec="milliseconds"
-        )
+        return value.isoformat(timespec="milliseconds")
 
     def _reset_event_state(self):
         self.writer = None

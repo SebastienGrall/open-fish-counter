@@ -1,9 +1,9 @@
+import gc
 import platform
 import time
 
 import cv2
 import numpy as np
-import gc
 
 from logging_utils.log_manager import get_logger
 
@@ -37,24 +37,16 @@ class CameraManager:
 
         self.camera_index = int(camera_index)
         self.camera_backend = self._normalize_backend(camera_backend)
-        self.camera_serial = (
-            str(camera_serial).strip()
-            if camera_serial
-            else None
-        )
+        self.camera_serial = str(camera_serial).strip() if camera_serial else None
 
-        self.exposure_auto = bool(
-            exposure_auto
-        )
+        self.exposure_auto = bool(exposure_auto)
 
         self.exposure_time = max(
             1.0,
             float(exposure_time),
         )
 
-        self.gain_auto = bool(
-            gain_auto
-        )
+        self.gain_auto = bool(gain_auto)
 
         self.gain = max(
             0.0,
@@ -92,10 +84,7 @@ class CameraManager:
                 and self.ic4_stream_started
             )
 
-        return (
-            self.capture is not None
-            and self.capture.isOpened()
-        )
+        return self.capture is not None and self.capture.isOpened()
 
     def open(self):
         """Ouvre la caméra avec le backend sélectionné."""
@@ -172,30 +161,17 @@ class CameraManager:
             self.requested_fps = max(1.0, float(requested_fps))
 
         if camera_backend is not None:
-            self.camera_backend = (
-                self._normalize_backend(
-                    camera_backend
-                )
-            )
+            self.camera_backend = self._normalize_backend(camera_backend)
 
-            if (
-                self.camera_backend
-                == self.BACKEND_OPENCV
-            ):
+            if self.camera_backend == self.BACKEND_OPENCV:
                 self.camera_serial = None
 
         if camera_serial is not None:
-            serial = str(
-                camera_serial
-            ).strip()
+            serial = str(camera_serial).strip()
 
-            self.camera_serial = (
-                serial or None
-            )
+            self.camera_serial = serial or None
         if exposure_auto is not None:
-            self.exposure_auto = bool(
-                exposure_auto
-            )
+            self.exposure_auto = bool(exposure_auto)
 
         if exposure_time is not None:
             self.exposure_time = max(
@@ -204,16 +180,13 @@ class CameraManager:
             )
 
         if gain_auto is not None:
-            self.gain_auto = bool(
-                gain_auto
-            )
+            self.gain_auto = bool(gain_auto)
 
         if gain is not None:
             self.gain = max(
                 0.0,
                 float(gain),
             )
-        
 
     def close(self):
         """
@@ -221,10 +194,7 @@ class CameraManager:
         """
         grabber = self.ic4_grabber
 
-        if (
-            grabber is not None
-            and self.ic4_stream_started
-        ):
+        if grabber is not None and self.ic4_stream_started:
             try:
                 grabber.stream_stop()
 
@@ -261,9 +231,7 @@ class CameraManager:
         Les objets Python liés aux buffers IC4 sont détruits
         avant l'arrêt de la bibliothèque native.
         """
-        self.logger.info(
-            "Arrêt définitif du gestionnaire de caméra."
-        )
+        self.logger.info("Arrêt définitif du gestionnaire de caméra.")
 
         # Arrête le flux et supprime les références vers
         # le Grabber, le Sink et le périphérique IC4.
@@ -273,20 +241,13 @@ class CameraManager:
         # encore référencer des objets natifs IC4.
         gc.collect()
 
-        if (
-            IC4_AVAILABLE
-            and self.ic4_library_initialized
-        ):
+        if IC4_AVAILABLE and self.ic4_library_initialized:
             try:
-                self.logger.info(
-                    "Fermeture de la bibliothèque IC4."
-                )
+                self.logger.info("Fermeture de la bibliothèque IC4.")
 
                 ic4.Library.exit()
 
-                self.logger.info(
-                    "Bibliothèque IC4 fermée."
-                )
+                self.logger.info("Bibliothèque IC4 fermée.")
 
             except Exception as error:
                 self.logger.warning(
@@ -317,15 +278,9 @@ class CameraManager:
             "width": self.actual_width,
             "height": self.actual_height,
             "fps": self.actual_fps,
-            "exposure_auto": (
-                self.exposure_auto
-            ),
-            "exposure_time": (
-                self.exposure_time
-            ),
-            "gain_auto": (
-                self.gain_auto
-            ),
+            "exposure_auto": (self.exposure_auto),
+            "exposure_time": (self.exposure_time),
+            "gain_auto": (self.gain_auto),
             "gain": self.gain,
         }
 
@@ -367,10 +322,7 @@ class CameraManager:
 
         current_time = time.monotonic()
 
-        if (
-            current_time - self.last_reconnect_attempt
-            < self.reconnect_interval
-        ):
+        if current_time - self.last_reconnect_attempt < self.reconnect_interval:
             return False
 
         self.last_reconnect_attempt = current_time
@@ -411,9 +363,7 @@ class CameraManager:
             )
 
         else:
-            backends = (
-                cv2.CAP_ANY,
-            )
+            backends = (cv2.CAP_ANY,)
 
         self.capture = None
 
@@ -429,14 +379,8 @@ class CameraManager:
 
             capture.release()
 
-        if (
-            self.capture is None
-            or not self.capture.isOpened()
-        ):
-            self.last_error = (
-                "Impossible d'ouvrir la caméra OpenCV "
-                f"d'index {self.camera_index}."
-            )
+        if self.capture is None or not self.capture.isOpened():
+            self.last_error = f"Impossible d'ouvrir la caméra OpenCV d'index {self.camera_index}."
 
             self.logger.warning(
                 "%s",
@@ -452,8 +396,7 @@ class CameraManager:
         self._log_settings_result()
 
         self.logger.info(
-            "Caméra OpenCV ouverte | index=%d | "
-            "résolution=%dx%d | fps=%.1f",
+            "Caméra OpenCV ouverte | index=%d | résolution=%dx%d | fps=%.1f",
             self.camera_index,
             self.actual_width,
             self.actual_height,
@@ -473,7 +416,6 @@ class CameraManager:
 
         return True, frame
 
-
     def _log_settings_result(self):
         resolution_matches = (
             self.actual_width == self.requested_width
@@ -482,24 +424,16 @@ class CameraManager:
 
         if not resolution_matches:
             self.logger.warning(
-                "Résolution demandée non appliquée | "
-                "demandée=%dx%d | obtenue=%dx%d",
+                "Résolution demandée non appliquée | demandée=%dx%d | obtenue=%dx%d",
                 self.requested_width,
                 self.requested_height,
                 self.actual_width,
                 self.actual_height,
             )
 
-        if (
-            self.actual_fps > 0
-            and abs(
-                self.actual_fps
-                - self.requested_fps
-            ) > 0.5
-        ):
+        if self.actual_fps > 0 and abs(self.actual_fps - self.requested_fps) > 0.5:
             self.logger.warning(
-                "FPS demandé non appliqué | "
-                "demandé=%.1f | obtenu=%.1f",
+                "FPS demandé non appliqué | demandé=%.1f | obtenu=%.1f",
                 self.requested_fps,
                 self.actual_fps,
             )
@@ -507,8 +441,7 @@ class CameraManager:
     def _open_ic4(self):
         if not IC4_AVAILABLE:
             self.last_error = (
-                "Le backend IC4 est sélectionné, mais imagingcontrol4 "
-                "n'est pas installé."
+                "Le backend IC4 est sélectionné, mais imagingcontrol4 n'est pas installé."
             )
             self.logger.error("%s", self.last_error)
             return False
@@ -518,24 +451,17 @@ class CameraManager:
             devices = self._list_unique_ic4_devices()
 
             if not devices:
-                self.last_error = (
-                    "Aucune caméra IC4 détectée."
-                )
+                self.last_error = "Aucune caméra IC4 détectée."
                 self.logger.warning(
                     "%s",
                     self.last_error,
                 )
                 return False
 
-            self.ic4_device = (
-                self._select_ic4_device(devices)
-            )
+            self.ic4_device = self._select_ic4_device(devices)
 
             if self.ic4_device is None:
-                available = ", ".join(
-                    device["serial"]
-                    for device in devices
-                )
+                available = ", ".join(device["serial"] for device in devices)
 
                 self.last_error = (
                     f"Caméra IC4 de série "
@@ -551,9 +477,7 @@ class CameraManager:
 
             self.ic4_grabber = ic4.Grabber()
 
-            self.ic4_grabber.device_open(
-                self.ic4_device["device_info"]
-            )
+            self.ic4_grabber.device_open(self.ic4_device["device_info"])
 
             # Applique les valeurs demandées après les avoir
             # alignées sur les contraintes de la caméra.
@@ -566,9 +490,7 @@ class CameraManager:
 
             self.ic4_grabber.stream_setup(
                 self.ic4_sink,
-                setup_option=(
-                    ic4.StreamSetupOption.ACQUISITION_START
-                ),
+                setup_option=(ic4.StreamSetupOption.ACQUISITION_START),
             )
 
             self.ic4_stream_started = True
@@ -593,9 +515,7 @@ class CameraManager:
             return True
 
         except Exception as error:
-            self.last_error = self._format_error(
-                error
-            )
+            self.last_error = self._format_error(error)
 
             self.logger.exception(
                 "Impossible d'ouvrir la caméra IC4 : %s",
@@ -610,16 +530,12 @@ class CameraManager:
         buffer_view = None
 
         try:
-            image_buffer = (
-                self.ic4_sink.snap_single(2000)
-            )
+            image_buffer = self.ic4_sink.snap_single(2000)
 
             # numpy_wrap() renvoie une vue vers la mémoire
             # du buffer IC4. Le buffer doit donc rester vivant
             # jusqu'à la fin de la copie.
-            buffer_view = (
-                image_buffer.numpy_wrap()
-            )
+            buffer_view = image_buffer.numpy_wrap()
 
             # Création explicite d'une image indépendante.
             frame = np.array(
@@ -637,51 +553,30 @@ class CameraManager:
             image_buffer = None
 
             if frame.size == 0:
-                raise RuntimeError(
-                    "IC4 a renvoyé une image vide."
-                )
+                raise RuntimeError("IC4 a renvoyé une image vide.")
 
             # Uniformisation vers le format BGR utilisé
             # par le reste de l'application.
-            if frame.ndim == 2:
+            if frame.ndim == 2 or (frame.ndim == 3 and frame.shape[2] == 1):
                 frame = cv2.cvtColor(
                     frame,
                     cv2.COLOR_GRAY2BGR,
                 )
 
-            elif (
-                frame.ndim == 3
-                and frame.shape[2] == 1
-            ):
-                frame = cv2.cvtColor(
-                    frame,
-                    cv2.COLOR_GRAY2BGR,
-                )
-
-            elif (
-                frame.ndim == 3
-                and frame.shape[2] == 4
-            ):
+            elif frame.ndim == 3 and frame.shape[2] == 4:
                 frame = cv2.cvtColor(
                     frame,
                     cv2.COLOR_BGRA2BGR,
                 )
 
-            self.actual_height = int(
-                frame.shape[0]
-            )
+            self.actual_height = int(frame.shape[0])
 
-            self.actual_width = int(
-                frame.shape[1]
-            )
+            self.actual_width = int(frame.shape[1])
 
             return True, frame
 
         except Exception as error:
-            self.last_error = (
-                "Connexion à la caméra IC4 perdue : "
-                f"{self._format_error(error)}"
-            )
+            self.last_error = f"Connexion à la caméra IC4 perdue : {self._format_error(error)}"
 
             self.logger.warning(
                 "%s",
@@ -743,16 +638,10 @@ class CameraManager:
         """
         Relit les valeurs réellement appliquées par la caméra IC4.
         """
-        property_map = (
-            self.ic4_grabber.device_property_map
-        )
+        property_map = self.ic4_grabber.device_property_map
 
         try:
-            self.actual_width = int(
-                property_map.get_value_int(
-                    ic4.PropId.WIDTH
-                )
-            )
+            self.actual_width = int(property_map.get_value_int(ic4.PropId.WIDTH))
 
         except Exception as error:
             self.actual_width = 0
@@ -763,11 +652,7 @@ class CameraManager:
             )
 
         try:
-            self.actual_height = int(
-                property_map.get_value_int(
-                    ic4.PropId.HEIGHT
-                )
-            )
+            self.actual_height = int(property_map.get_value_int(ic4.PropId.HEIGHT))
 
         except Exception as error:
             self.actual_height = 0
@@ -778,11 +663,7 @@ class CameraManager:
             )
 
         try:
-            self.actual_fps = float(
-                property_map.get_value_float(
-                    ic4.PropId.ACQUISITION_FRAME_RATE
-                )
-            )
+            self.actual_fps = float(property_map.get_value_float(ic4.PropId.ACQUISITION_FRAME_RATE))
 
         except Exception as error:
             self.actual_fps = self.requested_fps
@@ -793,27 +674,19 @@ class CameraManager:
             )
 
     def _apply_ic4_settings(self):
-        property_map = (
-            self.ic4_grabber.device_property_map
-        )
+        property_map = self.ic4_grabber.device_property_map
 
         requested_width = self.requested_width
         requested_height = self.requested_height
 
         try:
-            width_property = (
-                property_map.find_integer(
-                    ic4.PropId.WIDTH
-                )
-            )
+            width_property = property_map.find_integer(ic4.PropId.WIDTH)
 
-            requested_width = (
-                self._align_integer_property_value(
-                    value=self.requested_width,
-                    minimum=width_property.minimum,
-                    maximum=width_property.maximum,
-                    increment=width_property.increment,
-                )
+            requested_width = self._align_integer_property_value(
+                value=self.requested_width,
+                minimum=width_property.minimum,
+                maximum=width_property.maximum,
+                increment=width_property.increment,
             )
 
             if requested_width != self.requested_width:
@@ -830,25 +703,18 @@ class CameraManager:
 
         except Exception as error:
             self.logger.warning(
-                "Impossible de déterminer les contraintes "
-                "de largeur IC4 : %s",
+                "Impossible de déterminer les contraintes de largeur IC4 : %s",
                 self._format_error(error),
             )
 
         try:
-            height_property = (
-                property_map.find_integer(
-                    ic4.PropId.HEIGHT
-                )
-            )
+            height_property = property_map.find_integer(ic4.PropId.HEIGHT)
 
-            requested_height = (
-                self._align_integer_property_value(
-                    value=self.requested_height,
-                    minimum=height_property.minimum,
-                    maximum=height_property.maximum,
-                    increment=height_property.increment,
-                )
+            requested_height = self._align_integer_property_value(
+                value=self.requested_height,
+                minimum=height_property.minimum,
+                maximum=height_property.maximum,
+                increment=height_property.increment,
             )
 
             if requested_height != self.requested_height:
@@ -865,8 +731,7 @@ class CameraManager:
 
         except Exception as error:
             self.logger.warning(
-                "Impossible de déterminer les contraintes "
-                "de hauteur IC4 : %s",
+                "Impossible de déterminer les contraintes de hauteur IC4 : %s",
                 self._format_error(error),
             )
 
@@ -897,20 +762,15 @@ class CameraManager:
 
             except Exception as error:
                 self.logger.warning(
-                    "Réglage IC4 non appliqué | "
-                    "%s=%s | %s",
+                    "Réglage IC4 non appliqué | %s=%s | %s",
                     label,
                     value,
                     self._format_error(error),
                 )
 
-        self._apply_ic4_exposure_settings(
-            property_map
-        )
+        self._apply_ic4_exposure_settings(property_map)
 
-        self._apply_ic4_gain_settings(
-            property_map
-        )
+        self._apply_ic4_gain_settings(property_map)
 
     def _apply_ic4_exposure_settings(
         self,
@@ -929,9 +789,7 @@ class CameraManager:
                     "Continuous",
                 )
 
-                self.logger.info(
-                    "Exposition IC4 automatique activée."
-                )
+                self.logger.info("Exposition IC4 automatique activée.")
 
             else:
                 property_map.set_value(
@@ -945,15 +803,13 @@ class CameraManager:
                 )
 
                 self.logger.info(
-                    "Exposition IC4 manuelle | "
-                    "temps=%.1f µs",
+                    "Exposition IC4 manuelle | temps=%.1f µs",
                     self.exposure_time,
                 )
 
         except Exception as error:
             self.logger.warning(
-                "Impossible d'appliquer l'exposition "
-                "IC4 : %s",
+                "Impossible d'appliquer l'exposition IC4 : %s",
                 self._format_error(error),
             )
 
@@ -974,9 +830,7 @@ class CameraManager:
                     "Continuous",
                 )
 
-                self.logger.info(
-                    "Gain IC4 automatique activé."
-                )
+                self.logger.info("Gain IC4 automatique activé.")
 
             else:
                 property_map.set_value(
@@ -996,8 +850,7 @@ class CameraManager:
 
         except Exception as error:
             self.logger.warning(
-                "Impossible d'appliquer le gain "
-                "IC4 : %s",
+                "Impossible d'appliquer le gain IC4 : %s",
                 self._format_error(error),
             )
 
@@ -1016,15 +869,9 @@ class CameraManager:
         )
 
     def _read_opencv_settings(self):
-        self.actual_width = int(
-            self.capture.get(cv2.CAP_PROP_FRAME_WIDTH)
-        )
-        self.actual_height = int(
-            self.capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        )
-        self.actual_fps = float(
-            self.capture.get(cv2.CAP_PROP_FPS)
-        )
+        self.actual_width = int(self.capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+        self.actual_height = int(self.capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        self.actual_fps = float(self.capture.get(cv2.CAP_PROP_FPS))
 
     @staticmethod
     def _normalize_backend(camera_backend):
@@ -1063,121 +910,74 @@ class CameraManager:
             "fps": None,
         }
 
-        if (
-            self.camera_backend != self.BACKEND_IC4
-            or self.ic4_grabber is None
-        ):
+        if self.camera_backend != self.BACKEND_IC4 or self.ic4_grabber is None:
             return capabilities
 
-        property_map = (
-            self.ic4_grabber.device_property_map
-        )
+        property_map = self.ic4_grabber.device_property_map
 
         # Largeur IC4.
         try:
-            width_property = (
-                property_map.find_integer(
-                    ic4.PropId.WIDTH
-                )
-            )
+            width_property = property_map.find_integer(ic4.PropId.WIDTH)
 
             capabilities["width"] = {
-                "minimum": int(
-                    width_property.minimum
-                ),
-                "maximum": int(
-                    width_property.maximum
-                ),
+                "minimum": int(width_property.minimum),
+                "maximum": int(width_property.maximum),
                 "increment": max(
                     1,
                     int(width_property.increment),
                 ),
-                "value": int(
-                    property_map.get_value_int(
-                        ic4.PropId.WIDTH
-                    )
-                ),
+                "value": int(property_map.get_value_int(ic4.PropId.WIDTH)),
             }
 
         except Exception as error:
             self.logger.warning(
-                "Impossible de lire les capacités "
-                "de largeur IC4 : %s",
+                "Impossible de lire les capacités de largeur IC4 : %s",
                 self._format_error(error),
             )
 
         # Hauteur IC4.
         try:
-            height_property = (
-                property_map.find_integer(
-                    ic4.PropId.HEIGHT
-                )
-            )
+            height_property = property_map.find_integer(ic4.PropId.HEIGHT)
 
             capabilities["height"] = {
-                "minimum": int(
-                    height_property.minimum
-                ),
-                "maximum": int(
-                    height_property.maximum
-                ),
+                "minimum": int(height_property.minimum),
+                "maximum": int(height_property.maximum),
                 "increment": max(
                     1,
                     int(height_property.increment),
                 ),
-                "value": int(
-                    property_map.get_value_int(
-                        ic4.PropId.HEIGHT
-                    )
-                ),
+                "value": int(property_map.get_value_int(ic4.PropId.HEIGHT)),
             }
 
         except Exception as error:
             self.logger.warning(
-                "Impossible de lire les capacités "
-                "de hauteur IC4 : %s",
+                "Impossible de lire les capacités de hauteur IC4 : %s",
                 self._format_error(error),
             )
 
         # Fréquence IC4.
         try:
-            fps_property = (
-                property_map.find_float(
-                    ic4.PropId.ACQUISITION_FRAME_RATE
-                )
-            )
+            fps_property = property_map.find_float(ic4.PropId.ACQUISITION_FRAME_RATE)
 
             # Certaines caméras IC4, dont cette DMK,
             # n'implémentent pas l'incrément des FPS.
             fps_increment = 0.1
 
             capabilities["fps"] = {
-                "minimum": float(
-                    fps_property.minimum
-                ),
-                "maximum": float(
-                    fps_property.maximum
-                ),
+                "minimum": float(fps_property.minimum),
+                "maximum": float(fps_property.maximum),
                 "increment": fps_increment,
-                "value": float(
-                    property_map.get_value_float(
-                        ic4.PropId.ACQUISITION_FRAME_RATE
-                    )
-                ),
+                "value": float(property_map.get_value_float(ic4.PropId.ACQUISITION_FRAME_RATE)),
             }
 
         except Exception as error:
             self.logger.warning(
-                "Impossible de lire les capacités "
-                "FPS IC4 : %s",
+                "Impossible de lire les capacités FPS IC4 : %s",
                 self._format_error(error),
             )
 
-        capabilities[
-            "resolution_constraints_available"
-        ] = (
-            capabilities["width"] is not None
-            and capabilities["height"] is not None
+        capabilities["resolution_constraints_available"] = (
+            capabilities["width"] is not None and capabilities["height"] is not None
         )
 
         return capabilities
@@ -1202,15 +1002,9 @@ class CameraManager:
             min(maximum, value),
         )
 
-        step_count = round(
-            (value - minimum)
-            / increment
-        )
+        step_count = round((value - minimum) / increment)
 
-        aligned_value = (
-            minimum
-            + step_count * increment
-        )
+        aligned_value = minimum + step_count * increment
 
         return max(
             minimum,

@@ -14,7 +14,6 @@ class Grid:
 
         for row in range(self.rows):
             for col in range(self.cols):
-
                 x = int(col * cell_width)
                 y = int(row * cell_height)
 

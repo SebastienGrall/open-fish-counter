@@ -1,24 +1,24 @@
+from pathlib import Path
+
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
-    QCheckBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
-    QComboBox,
-    QScrollArea,
-    QLabel,
-    QTabWidget,
 )
-from PySide6.QtCore import Qt
-from pathlib import Path
 
 
 class SettingsDialog(QDialog):
@@ -50,9 +50,7 @@ class SettingsDialog(QDialog):
     ):
         super().__init__(parent)
 
-        self.setWindowTitle(
-            "Paramètres - Open Fish Counter"
-        )
+        self.setWindowTitle("Paramètres - Open Fish Counter")
 
         self.setMinimumSize(
             600,
@@ -64,9 +62,7 @@ class SettingsDialog(QDialog):
             640,
         )
 
-        self.camera_capabilities = (
-            camera_capabilities or {}
-        )
+        self.camera_capabilities = camera_capabilities or {}
 
         # Layout principal : un onglet par thème, chacun dans
         # une zone déroulante pour les petits écrans. Les boutons
@@ -85,29 +81,20 @@ class SettingsDialog(QDialog):
             "camera",
         )
 
-        station_group = QGroupBox(
-            "Station"
-        )
+        station_group = QGroupBox("Station")
 
-        station_layout = QFormLayout(
-            station_group
-        )
+        station_layout = QFormLayout(station_group)
 
         self.station_name_edit = QLineEdit()
 
-        self.station_name_edit.setText(
-            str(station_name)
-        )
+        self.station_name_edit.setText(str(station_name))
 
         self.station_name_edit.setMaxLength(100)
 
-        self.station_name_edit.setPlaceholderText(
-            "Exemple : Passe à poissons du Moulin"
-        )
+        self.station_name_edit.setPlaceholderText("Exemple : Passe à poissons du Moulin")
 
         self.station_name_edit.setToolTip(
-            "Nom de la station ajouté aux vidéos, "
-            "aux métadonnées et aux futurs résultats."
+            "Nom de la station ajouté aux vidéos, aux métadonnées et aux futurs résultats."
         )
 
         station_layout.addRow(
@@ -115,17 +102,11 @@ class SettingsDialog(QDialog):
             self.station_name_edit,
         )
 
-        station_page_layout.addWidget(
-            station_group
-        )
+        station_page_layout.addWidget(station_group)
 
-        camera_group = QGroupBox(
-            "Caméra"
-        )
+        camera_group = QGroupBox("Caméra")
 
-        camera_layout = QFormLayout(
-            camera_group
-        )
+        camera_layout = QFormLayout(camera_group)
 
         self.camera_backend_combo = QComboBox()
 
@@ -139,18 +120,11 @@ class SettingsDialog(QDialog):
             "ic4",
         )
 
-        backend_index = (
-            self.camera_backend_combo.findData(
-                str(camera_backend).strip().lower()
-            )
-        )
+        backend_index = self.camera_backend_combo.findData(str(camera_backend).strip().lower())
 
-        if backend_index < 0:
-            backend_index = 0
+        backend_index = max(backend_index, 0)
 
-        self.camera_backend_combo.setCurrentIndex(
-            backend_index
-        )
+        self.camera_backend_combo.setCurrentIndex(backend_index)
 
         camera_layout.addRow(
             "Type de caméra :",
@@ -186,51 +160,33 @@ class SettingsDialog(QDialog):
             )
 
             if serial == camera_serial:
-                selected_ic4_index = (
-                    self.ic4_camera_combo.count()
-                    - 1
-                )
+                selected_ic4_index = self.ic4_camera_combo.count() - 1
 
                 configured_serial_found = True
 
-        configured_serial = str(
-            camera_serial or ""
-        ).strip()
+        configured_serial = str(camera_serial or "").strip()
 
-        if (
-            configured_serial
-            and not configured_serial_found
-        ):
+        if configured_serial and not configured_serial_found:
             self.ic4_camera_combo.addItem(
-                f"Série {configured_serial} "
-                "(actuellement indisponible)",
+                f"Série {configured_serial} (actuellement indisponible)",
                 configured_serial,
             )
 
-            selected_ic4_index = (
-                self.ic4_camera_combo.count()
-                - 1
-            )
+            selected_ic4_index = self.ic4_camera_combo.count() - 1
 
         if selected_ic4_index >= 0:
-            self.ic4_camera_combo.setCurrentIndex(
-                selected_ic4_index
-            )
+            self.ic4_camera_combo.setCurrentIndex(selected_ic4_index)
 
         camera_layout.addRow(
             "Caméra IC4 :",
             self.ic4_camera_combo,
         )
 
-        self.camera_backend_combo.currentIndexChanged.connect(
-            self.update_camera_fields
-        )
+        self.camera_backend_combo.currentIndexChanged.connect(self.update_camera_fields)
 
         self.camera_index_spinbox = QSpinBox()
         self.camera_index_spinbox.setRange(0, 20)
-        self.camera_index_spinbox.setValue(
-            int(camera_index)
-        )
+        self.camera_index_spinbox.setValue(int(camera_index))
 
         camera_layout.addRow(
             "Index caméra :",
@@ -239,9 +195,7 @@ class SettingsDialog(QDialog):
 
         self.camera_width_spinbox = QSpinBox()
         self.camera_width_spinbox.setRange(160, 7680)
-        self.camera_width_spinbox.setValue(
-            int(camera_width)
-        )
+        self.camera_width_spinbox.setValue(int(camera_width))
         self.camera_width_spinbox.setSuffix(" px")
 
         camera_layout.addRow(
@@ -251,9 +205,7 @@ class SettingsDialog(QDialog):
 
         self.camera_height_spinbox = QSpinBox()
         self.camera_height_spinbox.setRange(120, 4320)
-        self.camera_height_spinbox.setValue(
-            int(camera_height)
-        )
+        self.camera_height_spinbox.setValue(int(camera_height))
         self.camera_height_spinbox.setSuffix(" px")
 
         camera_layout.addRow(
@@ -264,9 +216,7 @@ class SettingsDialog(QDialog):
         self.camera_fps_spinbox = QDoubleSpinBox()
         self.camera_fps_spinbox.setRange(1.0, 300.0)
         self.camera_fps_spinbox.setDecimals(1)
-        self.camera_fps_spinbox.setValue(
-            float(camera_fps)
-        )
+        self.camera_fps_spinbox.setValue(float(camera_fps))
         self.camera_fps_spinbox.setSuffix(" FPS")
 
         camera_layout.addRow(
@@ -276,14 +226,9 @@ class SettingsDialog(QDialog):
 
         self.camera_actual_settings_label = QLabel()
 
-        self.camera_actual_settings_label.setWordWrap(
-            True
-        )
+        self.camera_actual_settings_label.setWordWrap(True)
 
-        if (
-            camera_actual_width > 0
-            and camera_actual_height > 0
-        ):
+        if camera_actual_width > 0 and camera_actual_height > 0:
             self.camera_actual_settings_label.setText(
                 f"Résolution actuellement obtenue : "
                 f"{camera_actual_width} × "
@@ -293,8 +238,7 @@ class SettingsDialog(QDialog):
             )
         else:
             self.camera_actual_settings_label.setText(
-                "Les valeurs réelles seront disponibles "
-                "après l'ouverture de la caméra."
+                "Les valeurs réelles seront disponibles après l'ouverture de la caméra."
             )
 
         camera_layout.addRow(
@@ -305,25 +249,16 @@ class SettingsDialog(QDialog):
         camera_page_layout.addWidget(camera_group)
 
         # Réglages avancés propres aux caméras IC4.
-        self.ic4_settings_group = QGroupBox(
-            "Réglages avancés IC4"
-        )
+        self.ic4_settings_group = QGroupBox("Réglages avancés IC4")
 
-        ic4_settings_layout = QFormLayout(
-            self.ic4_settings_group
-        )
+        ic4_settings_layout = QFormLayout(self.ic4_settings_group)
 
-        self.exposure_auto_checkbox = QCheckBox(
-            "Exposition automatique"
-        )
+        self.exposure_auto_checkbox = QCheckBox("Exposition automatique")
 
-        self.exposure_auto_checkbox.setChecked(
-            bool(camera_exposure_auto)
-        )
+        self.exposure_auto_checkbox.setChecked(bool(camera_exposure_auto))
 
         self.exposure_auto_checkbox.setToolTip(
-            "Laisse la caméra adapter automatiquement "
-            "le temps d'exposition."
+            "Laisse la caméra adapter automatiquement le temps d'exposition."
         )
 
         ic4_settings_layout.addRow(
@@ -331,30 +266,20 @@ class SettingsDialog(QDialog):
             self.exposure_auto_checkbox,
         )
 
-        self.exposure_time_spinbox = (
-            QDoubleSpinBox()
-        )
+        self.exposure_time_spinbox = QDoubleSpinBox()
 
         self.exposure_time_spinbox.setRange(
             1.0,
             1000000.0,
         )
 
-        self.exposure_time_spinbox.setDecimals(
-            1
-        )
+        self.exposure_time_spinbox.setDecimals(1)
 
-        self.exposure_time_spinbox.setSingleStep(
-            100.0
-        )
+        self.exposure_time_spinbox.setSingleStep(100.0)
 
-        self.exposure_time_spinbox.setSuffix(
-            " µs"
-        )
+        self.exposure_time_spinbox.setSuffix(" µs")
 
-        self.exposure_time_spinbox.setValue(
-            float(camera_exposure_time)
-        )
+        self.exposure_time_spinbox.setValue(float(camera_exposure_time))
 
         self.exposure_time_spinbox.setToolTip(
             "Temps pendant lequel le capteur reçoit "
@@ -367,17 +292,12 @@ class SettingsDialog(QDialog):
             self.exposure_time_spinbox,
         )
 
-        self.gain_auto_checkbox = QCheckBox(
-            "Gain automatique"
-        )
+        self.gain_auto_checkbox = QCheckBox("Gain automatique")
 
-        self.gain_auto_checkbox.setChecked(
-            bool(camera_gain_auto)
-        )
+        self.gain_auto_checkbox.setChecked(bool(camera_gain_auto))
 
         self.gain_auto_checkbox.setToolTip(
-            "Laisse la caméra adapter automatiquement "
-            "l'amplification du signal."
+            "Laisse la caméra adapter automatiquement l'amplification du signal."
         )
 
         ic4_settings_layout.addRow(
@@ -392,17 +312,11 @@ class SettingsDialog(QDialog):
             100.0,
         )
 
-        self.gain_spinbox.setDecimals(
-            2
-        )
+        self.gain_spinbox.setDecimals(2)
 
-        self.gain_spinbox.setSingleStep(
-            0.1
-        )
+        self.gain_spinbox.setSingleStep(0.1)
 
-        self.gain_spinbox.setValue(
-            float(camera_gain)
-        )
+        self.gain_spinbox.setValue(float(camera_gain))
 
         self.gain_spinbox.setToolTip(
             "Amplification du signal du capteur.\n"
@@ -415,28 +329,18 @@ class SettingsDialog(QDialog):
             self.gain_spinbox,
         )
 
-        self.exposure_auto_checkbox.toggled.connect(
-            self.update_ic4_manual_fields
-        )
+        self.exposure_auto_checkbox.toggled.connect(self.update_ic4_manual_fields)
 
-        self.gain_auto_checkbox.toggled.connect(
-            self.update_ic4_manual_fields
-        )
+        self.gain_auto_checkbox.toggled.connect(self.update_ic4_manual_fields)
 
-        camera_page_layout.addWidget(
-            self.ic4_settings_group
-        )
+        camera_page_layout.addWidget(self.ic4_settings_group)
 
         camera_page_layout.addStretch()
 
         # Paramètres d'enregistrement
-        recording_group = QGroupBox(
-            "Enregistrement"
-        )
+        recording_group = QGroupBox("Enregistrement")
 
-        recording_layout = QFormLayout(
-            recording_group
-        )
+        recording_layout = QFormLayout(recording_group)
 
         self.disk_warning_spinbox = QSpinBox()
 
@@ -445,9 +349,7 @@ class SettingsDialog(QDialog):
             99,
         )
 
-        self.disk_warning_spinbox.setSuffix(
-            " %"
-        )
+        self.disk_warning_spinbox.setSuffix(" %")
 
         self.disk_warning_spinbox.setValue(
             max(
@@ -460,8 +362,7 @@ class SettingsDialog(QDialog):
         )
 
         self.disk_warning_spinbox.setToolTip(
-            "Pourcentage d'occupation du disque à partir "
-            "duquel un avertissement est affiché."
+            "Pourcentage d'occupation du disque à partir duquel un avertissement est affiché."
         )
 
         recording_layout.addRow(
@@ -476,9 +377,7 @@ class SettingsDialog(QDialog):
             100,
         )
 
-        self.disk_stop_spinbox.setSuffix(
-            " %"
-        )
+        self.disk_stop_spinbox.setSuffix(" %")
 
         self.disk_stop_spinbox.setValue(
             max(
@@ -501,35 +400,25 @@ class SettingsDialog(QDialog):
             self.disk_stop_spinbox,
         )
 
-        self.disk_warning_spinbox.valueChanged.connect(
-            self.update_disk_thresholds
-        )
+        self.disk_warning_spinbox.valueChanged.connect(self.update_disk_thresholds)
 
-        self.disk_stop_spinbox.valueChanged.connect(
-            self.update_disk_thresholds
-        )
+        self.disk_stop_spinbox.valueChanged.connect(self.update_disk_thresholds)
 
-        self.max_video_duration_spinbox = (
-            QSpinBox()
-        )
+        self.max_video_duration_spinbox = QSpinBox()
 
         self.max_video_duration_spinbox.setRange(
             1,
             1440,
         )
 
-        self.max_video_duration_spinbox.setSuffix(
-            " min"
-        )
+        self.max_video_duration_spinbox.setSuffix(" min")
 
         self.max_video_duration_spinbox.setValue(
             max(
                 1,
                 min(
                     1440,
-                    int(
-                        max_video_duration_minutes
-                    ),
+                    int(max_video_duration_minutes),
                 ),
             )
         )
@@ -546,17 +435,11 @@ class SettingsDialog(QDialog):
             self.max_video_duration_spinbox,
         )
 
-        self.recordings_directory_edit = (
-            QLineEdit()
-        )
+        self.recordings_directory_edit = QLineEdit()
 
-        self.recordings_directory_edit.setText(
-            str(recordings_directory)
-        )
+        self.recordings_directory_edit.setText(str(recordings_directory))
 
-        self.recordings_directory_edit.setReadOnly(
-            True
-        )
+        self.recordings_directory_edit.setReadOnly(True)
 
         self.recordings_directory_edit.setToolTip(
             "Dossier racine dans lequel seront "
@@ -564,21 +447,13 @@ class SettingsDialog(QDialog):
             "les enregistrements."
         )
 
-        self.browse_directory_button = QPushButton(
-            "Parcourir..."
-        )
+        self.browse_directory_button = QPushButton("Parcourir...")
 
-        self.browse_directory_button.clicked.connect(
-            self.select_recordings_directory
-        )
+        self.browse_directory_button.clicked.connect(self.select_recordings_directory)
 
-        self.snapshots_enabled_checkbox = QCheckBox(
-            "Créer une image par événement"
-        )
+        self.snapshots_enabled_checkbox = QCheckBox("Créer une image par événement")
 
-        self.snapshots_enabled_checkbox.setChecked(
-            bool(snapshots_enabled)
-        )
+        self.snapshots_enabled_checkbox.setChecked(bool(snapshots_enabled))
 
         self.snapshots_enabled_checkbox.setToolTip(
             "Enregistre l'image brute présentant le niveau "
@@ -592,9 +467,7 @@ class SettingsDialog(QDialog):
 
         directory_widget = QWidget()
 
-        directory_layout = QHBoxLayout(
-            directory_widget
-        )
+        directory_layout = QHBoxLayout(directory_widget)
 
         directory_layout.setContentsMargins(
             0,
@@ -622,31 +495,22 @@ class SettingsDialog(QDialog):
 
         # Boutons
         button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save
-            | QDialogButtonBox.StandardButton.Cancel
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
 
-        button_box.accepted.connect(
-            self.accept
-        )
+        button_box.accepted.connect(self.accept)
 
-        button_box.rejected.connect(
-            self.reject
-        )
+        button_box.rejected.connect(self.reject)
 
         # Les boutons restent visibles même lorsque les
         # paramètres sont parcourus avec la barre de défilement.
-        dialog_layout.addWidget(
-            button_box
-        )
+        dialog_layout.addWidget(button_box)
 
         self.update_camera_fields()
 
         self.update_disk_thresholds()
 
-        tab_index = self.tab_keys.index(initial_tab) if (
-            initial_tab in self.tab_keys
-        ) else 0
+        tab_index = self.tab_keys.index(initial_tab) if (initial_tab in self.tab_keys) else 0
         self.tabs.setCurrentIndex(tab_index)
 
     def _add_tab(self, title, key):
@@ -671,18 +535,12 @@ class SettingsDialog(QDialog):
         return page_layout
 
     def update_disk_thresholds(self):
-        warning_percent = (
-            self.disk_warning_spinbox.value()
-        )
+        warning_percent = self.disk_warning_spinbox.value()
 
-        stop_percent = (
-            self.disk_stop_spinbox.value()
-        )
+        stop_percent = self.disk_stop_spinbox.value()
 
         if stop_percent <= warning_percent:
-            self.disk_stop_spinbox.blockSignals(
-                True
-            )
+            self.disk_stop_spinbox.blockSignals(True)
 
             self.disk_stop_spinbox.setValue(
                 min(
@@ -691,18 +549,12 @@ class SettingsDialog(QDialog):
                 )
             )
 
-            self.disk_stop_spinbox.blockSignals(
-                False
-            )
+            self.disk_stop_spinbox.blockSignals(False)
 
-        stop_percent = (
-            self.disk_stop_spinbox.value()
-        )
+        stop_percent = self.disk_stop_spinbox.value()
 
         if warning_percent >= stop_percent:
-            self.disk_warning_spinbox.blockSignals(
-                True
-            )
+            self.disk_warning_spinbox.blockSignals(True)
 
             self.disk_warning_spinbox.setValue(
                 max(
@@ -711,93 +563,49 @@ class SettingsDialog(QDialog):
                 )
             )
 
-            self.disk_warning_spinbox.blockSignals(
-                False
-            )
+            self.disk_warning_spinbox.blockSignals(False)
 
     def get_settings(self):
         return {
-            "station_name": (
-                self.station_name_edit.text().strip()
-            ),
-            "recordings_directory": (
-                self.recordings_directory_edit.text().strip()
-            ),
-            "snapshots_enabled": (
-                self.snapshots_enabled_checkbox.isChecked()
-            ),
-            "disk_warning_percent": (
-                self.disk_warning_spinbox.value()
-            ),
-            "disk_stop_percent": (
-                self.disk_stop_spinbox.value()
-            ),
-            "max_video_duration_minutes": (
-                self.max_video_duration_spinbox.value()
-            ),
-            "camera_backend": (
-                self.camera_backend_combo.currentData()
-            ),
+            "station_name": (self.station_name_edit.text().strip()),
+            "recordings_directory": (self.recordings_directory_edit.text().strip()),
+            "snapshots_enabled": (self.snapshots_enabled_checkbox.isChecked()),
+            "disk_warning_percent": (self.disk_warning_spinbox.value()),
+            "disk_stop_percent": (self.disk_stop_spinbox.value()),
+            "max_video_duration_minutes": (self.max_video_duration_spinbox.value()),
+            "camera_backend": (self.camera_backend_combo.currentData()),
             "camera_serial": (
                 self.ic4_camera_combo.currentData()
-                if (
-                    self.camera_backend_combo.currentData()
-                    == "ic4"
-                )
+                if (self.camera_backend_combo.currentData() == "ic4")
                 else None
             ),
-            "camera_index": (
-                self.camera_index_spinbox.value()
-            ),
-            "camera_width": (
-                self.camera_width_spinbox.value()
-            ),
-            "camera_height": (
-                self.camera_height_spinbox.value()
-            ),
-            "camera_fps": (
-                self.camera_fps_spinbox.value()
-            ),
-            "camera_exposure_auto": (
-                self.exposure_auto_checkbox.isChecked()
-            ),
-            "camera_exposure_time": (
-                self.exposure_time_spinbox.value()
-            ),
-            "camera_gain_auto": (
-                self.gain_auto_checkbox.isChecked()
-            ),
-            "camera_gain": (
-                self.gain_spinbox.value()
-            ),
+            "camera_index": (self.camera_index_spinbox.value()),
+            "camera_width": (self.camera_width_spinbox.value()),
+            "camera_height": (self.camera_height_spinbox.value()),
+            "camera_fps": (self.camera_fps_spinbox.value()),
+            "camera_exposure_auto": (self.exposure_auto_checkbox.isChecked()),
+            "camera_exposure_time": (self.exposure_time_spinbox.value()),
+            "camera_gain_auto": (self.gain_auto_checkbox.isChecked()),
+            "camera_gain": (self.gain_spinbox.value()),
         }
 
     def select_recordings_directory(self):
-        current_directory = (
-            self.recordings_directory_edit.text()
-            .strip()
-        )
+        current_directory = self.recordings_directory_edit.text().strip()
 
         if not current_directory:
-            current_directory = str(
-                Path.home()
-            )
+            current_directory = str(Path.home())
 
-        selected_directory = (
-            QFileDialog.getExistingDirectory(
-                self,
-                "Choisir le dossier des enregistrements",
-                current_directory,
-                QFileDialog.Option.ShowDirsOnly,
-            )
+        selected_directory = QFileDialog.getExistingDirectory(
+            self,
+            "Choisir le dossier des enregistrements",
+            current_directory,
+            QFileDialog.Option.ShowDirsOnly,
         )
 
         if not selected_directory:
             return
 
-        self.recordings_directory_edit.setText(
-            selected_directory
-        )
+        self.recordings_directory_edit.setText(selected_directory)
 
     def apply_ic4_capabilities(self):
         capabilities = self.camera_capabilities
@@ -813,12 +621,8 @@ class SettingsDialog(QDialog):
         fps = capabilities.get("fps")
 
         if width:
-            width_minimum = int(
-                width["minimum"]
-            )
-            width_maximum = int(
-                width["maximum"]
-            )
+            width_minimum = int(width["minimum"])
+            width_maximum = int(width["maximum"])
             width_increment = max(
                 1,
                 int(
@@ -835,17 +639,11 @@ class SettingsDialog(QDialog):
                 width_maximum,
             )
 
-            self.camera_width_spinbox.setSingleStep(
-                width_increment
-            )
+            self.camera_width_spinbox.setSingleStep(width_increment)
 
         if height:
-            height_minimum = int(
-                height["minimum"]
-            )
-            height_maximum = int(
-                height["maximum"]
-            )
+            height_minimum = int(height["minimum"])
+            height_maximum = int(height["maximum"])
             height_increment = max(
                 1,
                 int(
@@ -862,9 +660,7 @@ class SettingsDialog(QDialog):
                 height_maximum,
             )
 
-            self.camera_height_spinbox.setSingleStep(
-                height_increment
-            )
+            self.camera_height_spinbox.setSingleStep(height_increment)
 
         if fps:
             fps_minimum = max(
@@ -891,50 +687,30 @@ class SettingsDialog(QDialog):
                 fps_maximum,
             )
 
-            self.camera_fps_spinbox.setSingleStep(
-                fps_increment
-            )
+            self.camera_fps_spinbox.setSingleStep(fps_increment)
 
     def update_camera_fields(self):
-        camera_backend = (
-            self.camera_backend_combo.currentData()
-        )
+        camera_backend = self.camera_backend_combo.currentData()
 
-        using_ic4 = (
-            camera_backend == "ic4"
-        )
+        using_ic4 = camera_backend == "ic4"
 
-        self.camera_index_spinbox.setEnabled(
-            not using_ic4
-        )
+        self.camera_index_spinbox.setEnabled(not using_ic4)
 
-        self.ic4_camera_combo.setEnabled(
-            using_ic4
-        )
+        self.ic4_camera_combo.setEnabled(using_ic4)
 
-        self.ic4_settings_group.setEnabled(
-            using_ic4
-        )
+        self.ic4_settings_group.setEnabled(using_ic4)
 
         if using_ic4:
-            self.camera_index_spinbox.setToolTip(
-                "L'index est ignoré avec une caméra IC4."
-            )
+            self.camera_index_spinbox.setToolTip("L'index est ignoré avec une caméra IC4.")
 
             self.ic4_camera_combo.setToolTip(
-                "Les caméras IC4 sont distinguées par "
-                "leur numéro de série."
+                "Les caméras IC4 sont distinguées par leur numéro de série."
             )
 
         else:
-            self.camera_index_spinbox.setToolTip(
-                "Index OpenCV de la webcam."
-            )
+            self.camera_index_spinbox.setToolTip("Index OpenCV de la webcam.")
 
-            self.ic4_camera_combo.setToolTip(
-                "Ce champ est utilisé uniquement avec "
-                "le backend IC4."
-            )
+            self.ic4_camera_combo.setToolTip("Ce champ est utilisé uniquement avec le backend IC4.")
 
         self.update_ic4_manual_fields()
 
@@ -946,54 +722,29 @@ class SettingsDialog(QDialog):
                 7680,
             )
 
-            self.camera_width_spinbox.setSingleStep(
-                1
-            )
+            self.camera_width_spinbox.setSingleStep(1)
 
             self.camera_height_spinbox.setRange(
                 120,
                 4320,
             )
 
-            self.camera_height_spinbox.setSingleStep(
-                1
-            )
+            self.camera_height_spinbox.setSingleStep(1)
 
             self.camera_fps_spinbox.setRange(
                 1.0,
                 300.0,
             )
 
-            self.camera_fps_spinbox.setSingleStep(
-                0.1
-            )
+            self.camera_fps_spinbox.setSingleStep(0.1)
 
     def update_ic4_manual_fields(self):
-        using_ic4 = (
-            self.camera_backend_combo.currentData()
-            == "ic4"
-        )
+        using_ic4 = self.camera_backend_combo.currentData() == "ic4"
 
-        exposure_is_manual = (
-            using_ic4
-            and not (
-                self.exposure_auto_checkbox
-                .isChecked()
-            )
-        )
+        exposure_is_manual = using_ic4 and not (self.exposure_auto_checkbox.isChecked())
 
-        gain_is_manual = (
-            using_ic4
-            and not (
-                self.gain_auto_checkbox
-                .isChecked()
-            )
-        )
+        gain_is_manual = using_ic4 and not (self.gain_auto_checkbox.isChecked())
 
-        self.exposure_time_spinbox.setEnabled(
-            exposure_is_manual
-        )
+        self.exposure_time_spinbox.setEnabled(exposure_is_manual)
 
-        self.gain_spinbox.setEnabled(
-            gain_is_manual
-        )
+        self.gain_spinbox.setEnabled(gain_is_manual)

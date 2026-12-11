@@ -1,6 +1,5 @@
 import os
 import platform
-import re
 from pathlib import Path, PureWindowsPath
 
 
@@ -23,18 +22,11 @@ def get_default_recordings_directory():
         )
 
         videos_directory = next(
-            (
-                directory
-                for directory in possible_directories
-                if directory.is_dir()
-            ),
+            (directory for directory in possible_directories if directory.is_dir()),
             home_directory / "Videos",
         )
 
-    return (
-        videos_directory
-        / "OpenFishCounter"
-    )
+    return videos_directory / "OpenFishCounter"
 
 
 def is_windows_path(path_value):
@@ -45,20 +37,14 @@ def is_windows_path(path_value):
         C:\\Users\\user\\Videos
         D:/OpenFishCounter
     """
-    path_text = str(
-        path_value or ""
-    ).strip()
+    path_text = str(path_value or "").strip()
 
     if not path_text:
         return False
 
-    windows_path = PureWindowsPath(
-        path_text
-    )
+    windows_path = PureWindowsPath(path_text)
 
-    return bool(
-        windows_path.drive
-    )
+    return bool(windows_path.drive)
 
 
 def is_unix_absolute_path(path_value):
@@ -66,9 +52,7 @@ def is_unix_absolute_path(path_value):
     Indique si une chaîne ressemble à un chemin
     absolu Linux ou macOS.
     """
-    path_text = str(
-        path_value or ""
-    ).strip()
+    path_text = str(path_value or "").strip()
 
     return path_text.startswith("/")
 
@@ -81,13 +65,9 @@ def is_path_from_another_os(path_value):
     system_name = platform.system()
 
     if system_name != "Windows":
-        return is_windows_path(
-            path_value
-        )
+        return is_windows_path(path_value)
 
-    return is_unix_absolute_path(
-        path_value
-    )
+    return is_unix_absolute_path(path_value)
 
 
 def normalize_path(path_value):
@@ -98,20 +78,14 @@ def normalize_path(path_value):
     en chemin Linux, car les deux arborescences ne sont
     pas équivalentes.
     """
-    path_text = str(
-        path_value or ""
-    ).strip()
+    path_text = str(path_value or "").strip()
 
     if not path_text:
         return None
 
-    path_text = os.path.expandvars(
-        path_text
-    )
+    path_text = os.path.expandvars(path_text)
 
-    path_text = os.path.expanduser(
-        path_text
-    )
+    path_text = os.path.expanduser(path_text)
 
     return Path(path_text)
 
@@ -126,10 +100,7 @@ def directory_is_writable(directory):
     if not directory.is_dir():
         return False
 
-    test_file = (
-        directory
-        / ".open_fish_counter_write_test"
-    )
+    test_file = directory / ".open_fish_counter_write_test"
 
     try:
         test_file.write_text(
@@ -171,32 +142,23 @@ def prepare_recordings_directory(
     Le booléen vaut True si le chemin configuré a dû
     être remplacé.
     """
-    default_directory = (
-        get_default_recordings_directory()
-    )
+    default_directory = get_default_recordings_directory()
 
     path_was_replaced = False
 
     if not configured_directory:
-        recordings_directory = (
-            default_directory
-        )
+        recordings_directory = default_directory
 
         path_was_replaced = True
 
         if logger is not None:
             logger.warning(
-                "Aucun dossier d'enregistrement "
-                "configuré. Utilisation de : %s",
+                "Aucun dossier d'enregistrement configuré. Utilisation de : %s",
                 recordings_directory,
             )
 
-    elif is_path_from_another_os(
-        configured_directory
-    ):
-        recordings_directory = (
-            default_directory
-        )
+    elif is_path_from_another_os(configured_directory):
+        recordings_directory = default_directory
 
         path_was_replaced = True
 
@@ -210,9 +172,7 @@ def prepare_recordings_directory(
             )
 
     else:
-        recordings_directory = normalize_path(
-            configured_directory
-        )
+        recordings_directory = normalize_path(configured_directory)
 
     try:
         recordings_directory.mkdir(
@@ -223,15 +183,12 @@ def prepare_recordings_directory(
     except OSError as error:
         if logger is not None:
             logger.error(
-                "Impossible de créer le dossier "
-                "d'enregistrement %s : %s",
+                "Impossible de créer le dossier d'enregistrement %s : %s",
                 recordings_directory,
                 error,
             )
 
-        recordings_directory = (
-            default_directory
-        )
+        recordings_directory = default_directory
 
         path_was_replaced = True
 
@@ -240,37 +197,28 @@ def prepare_recordings_directory(
             exist_ok=True,
         )
 
-    if not directory_is_writable(
-        recordings_directory
-    ):
+    if not directory_is_writable(recordings_directory):
         if logger is not None:
             logger.error(
-                "Le dossier d'enregistrement n'est "
-                "pas accessible en écriture : %s",
+                "Le dossier d'enregistrement n'est pas accessible en écriture : %s",
                 recordings_directory,
             )
 
-        fallback_directory = (
-            default_directory
-        )
+        fallback_directory = default_directory
 
         fallback_directory.mkdir(
             parents=True,
             exist_ok=True,
         )
 
-        if not directory_is_writable(
-            fallback_directory
-        ):
+        if not directory_is_writable(fallback_directory):
             raise OSError(
                 "Aucun dossier d'enregistrement "
                 "accessible en écriture. "
                 f"Dossier testé : {fallback_directory}"
             )
 
-        recordings_directory = (
-            fallback_directory
-        )
+        recordings_directory = fallback_directory
 
         path_was_replaced = True
 
