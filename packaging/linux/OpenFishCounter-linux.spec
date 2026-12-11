@@ -12,6 +12,8 @@ APP_ICON_PNG = PROJECT_ROOT / "assets" / "icons" / "open-fish-counter-512.png"
 binaries = []
 datas = [
     (str(APP_ICON_PNG), "assets/icons"),
+    # Affichée par « Aide › À propos › Afficher la licence ».
+    (str(PROJECT_ROOT / "LICENSE"), "."),
 ]
 hiddenimports = []
 

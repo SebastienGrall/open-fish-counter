@@ -32,6 +32,10 @@ class CameraManager:
         exposure_time=5000.0,
         gain_auto=True,
         gain=0.0,
+        exposure_auto_max=None,
+        gain_auto_max=None,
+        auto_reference=None,
+        auto_roi=None,
     ):
         self.logger = get_logger("camera")
 
@@ -56,6 +60,21 @@ class CameraManager:
         self.requested_width = max(1, int(requested_width))
         self.requested_height = max(1, int(requested_height))
         self.requested_fps = max(1.0, float(requested_fps))
+
+        # Réglages des automatismes IC4. None = valeur de la caméra
+        # conservée (ou comportement par défaut, voir
+        # _apply_ic4_auto_settings).
+        self.exposure_auto_max = None
+        self.gain_auto_max = None
+        self.auto_reference = None
+        self.auto_roi = None
+
+        self._set_auto_settings(
+            exposure_auto_max=exposure_auto_max,
+            gain_auto_max=gain_auto_max,
+            auto_reference=auto_reference,
+            auto_roi=auto_roi,
+        )
 
         # Backend OpenCV.
         self.capture = None
@@ -119,6 +138,7 @@ class CameraManager:
         exposure_time=None,
         gain_auto=None,
         gain=None,
+        **auto_settings,
     ):
         self.update_settings(
             camera_index=camera_index,
@@ -131,6 +151,7 @@ class CameraManager:
             exposure_time=exposure_time,
             gain_auto=gain_auto,
             gain=gain,
+            **auto_settings,
         )
 
         return self.open()
@@ -147,7 +168,18 @@ class CameraManager:
         exposure_time=None,
         gain_auto=None,
         gain=None,
+        **auto_settings,
     ):
+        """
+        Met à jour les réglages mémorisés, sans les appliquer.
+
+        auto_settings : exposure_auto_max, gain_auto_max,
+        auto_reference, auto_roi. Contrairement aux autres
+        paramètres, None est une valeur (« réglage de la caméra »)
+        et une clé absente signifie « inchangé ».
+        """
+        self._set_auto_settings(**auto_settings)
+
         if camera_index is not None:
             self.camera_index = int(camera_index)
 
@@ -187,6 +219,57 @@ class CameraManager:
                 0.0,
                 float(gain),
             )
+
+    AUTO_SETTING_KEYS = (
+        "exposure_auto_max",
+        "gain_auto_max",
+        "auto_reference",
+        "auto_roi",
+    )
+
+    def _set_auto_settings(self, **auto_settings):
+        unknown = set(auto_settings) - set(self.AUTO_SETTING_KEYS)
+
+        if unknown:
+            raise TypeError(f"Réglages caméra inconnus : {sorted(unknown)}")
+
+        if "exposure_auto_max" in auto_settings:
+            value = auto_settings["exposure_auto_max"]
+            self.exposure_auto_max = None if value is None else max(1.0, float(value))
+
+        if "gain_auto_max" in auto_settings:
+            value = auto_settings["gain_auto_max"]
+            self.gain_auto_max = None if value is None else max(0.0, float(value))
+
+        if "auto_reference" in auto_settings:
+            value = auto_settings["auto_reference"]
+            self.auto_reference = None if value is None else int(value)
+
+        if "auto_roi" in auto_settings:
+            value = auto_settings["auto_roi"]
+            self.auto_roi = (str(value).strip() or None) if value is not None else None
+
+    def get_auto_settings(self):
+        return {key: getattr(self, key) for key in self.AUTO_SETTING_KEYS}
+
+    def apply_image_settings_live(self):
+        """
+        Applique exposition, gain et automatismes sur une caméra IC4
+        ouverte, sans interrompre le flux.
+
+        Retourne False si ce n'est pas possible (caméra fermée ou
+        OpenCV) : il faut alors redémarrer la caméra.
+        """
+        if self.camera_backend != self.BACKEND_IC4 or not self.is_open:
+            return False
+
+        property_map = self.ic4_grabber.device_property_map
+
+        self._apply_ic4_exposure_settings(property_map)
+        self._apply_ic4_gain_settings(property_map)
+        self._apply_ic4_auto_settings(property_map)
+
+        return True
 
     def close(self):
         """
@@ -772,6 +855,8 @@ class CameraManager:
 
         self._apply_ic4_gain_settings(property_map)
 
+        self._apply_ic4_auto_settings(property_map)
+
     def _apply_ic4_exposure_settings(
         self,
         property_map,
@@ -853,6 +938,82 @@ class CameraManager:
                 "Impossible d'appliquer le gain IC4 : %s",
                 self._format_error(error),
             )
+
+    def _apply_ic4_auto_settings(
+        self,
+        property_map,
+    ):
+        """
+        Applique les bornes et la cible des automatismes IC4.
+
+        - exposure_auto_max None : borne haute calée par la caméra
+          sur la fréquence d'images (comportement d'usine) ;
+        - gain_auto_max None : gain maximal de la caméra ;
+        - auto_reference / auto_roi None : valeur de la caméra
+          conservée.
+
+        Chaque réglage est indépendant : une propriété absente sur
+        un autre modèle de caméra n'empêche pas les suivantes.
+        """
+
+        def apply(label, action):
+            try:
+                action()
+            except Exception as error:
+                self.logger.warning(
+                    "Réglage IC4 non appliqué | %s | %s",
+                    label,
+                    self._format_error(error),
+                )
+
+        def set_exposure_limit():
+            if self.exposure_auto_max is None:
+                property_map.set_value(ic4.PropId.EXPOSURE_AUTO_UPPER_LIMIT_AUTO, True)
+            else:
+                property_map.set_value(ic4.PropId.EXPOSURE_AUTO_UPPER_LIMIT_AUTO, False)
+                property_map.set_value(
+                    ic4.PropId.EXPOSURE_AUTO_UPPER_LIMIT,
+                    float(self.exposure_auto_max),
+                )
+
+        def set_gain_limit():
+            limit = self.gain_auto_max
+
+            if limit is None:
+                limit = property_map.find_float(ic4.PropId.GAIN_AUTO_UPPER_LIMIT).maximum
+
+            property_map.set_value(ic4.PropId.GAIN_AUTO_UPPER_LIMIT, float(limit))
+
+        apply("exposition auto maximale", set_exposure_limit)
+        apply("gain auto maximal", set_gain_limit)
+
+        if self.auto_reference is not None:
+            apply(
+                "luminosité visée",
+                lambda: property_map.set_value(
+                    ic4.PropId.EXPOSURE_AUTO_REFERENCE,
+                    int(self.auto_reference),
+                ),
+            )
+
+        if self.auto_roi is not None:
+
+            def set_roi():
+                property_map.set_value(ic4.PropId.AUTO_FUNCTIONS_ROI_ENABLE, True)
+                property_map.set_value(
+                    ic4.PropId.AUTO_FUNCTIONS_ROI_PRESET,
+                    self.auto_roi,
+                )
+
+            apply("zone de mesure", set_roi)
+
+        self.logger.info(
+            "Automatismes IC4 | expo max=%s µs | gain max=%s dB | luminosité=%s | zone=%s",
+            self.exposure_auto_max or "selon la fréquence",
+            self.gain_auto_max if self.gain_auto_max is not None else "maximum",
+            self.auto_reference if self.auto_reference is not None else "caméra",
+            self.auto_roi or "caméra",
+        )
 
     def _apply_opencv_settings(self):
         self.capture.set(
@@ -980,7 +1141,138 @@ class CameraManager:
             capabilities["width"] is not None and capabilities["height"] is not None
         )
 
+        # Exposition, gain et automatismes : plages réelles, unités et
+        # valeurs actuelles (en automatique, la valeur actuelle est
+        # celle choisie par la caméra).
+        for key, prop_id in (
+            ("exposure_time", ic4.PropId.EXPOSURE_TIME),
+            ("gain", ic4.PropId.GAIN),
+            ("exposure_auto_upper_limit", ic4.PropId.EXPOSURE_AUTO_UPPER_LIMIT),
+            ("gain_auto_upper_limit", ic4.PropId.GAIN_AUTO_UPPER_LIMIT),
+            ("auto_reference", ic4.PropId.EXPOSURE_AUTO_REFERENCE),
+        ):
+            capabilities[key] = self._read_ic4_numeric_capability(property_map, prop_id, key)
+
+        capabilities["auto_roi_rect"] = self._read_ic4_auto_roi_rect(property_map)
+
+        try:
+            roi_property = property_map.find_enumeration(ic4.PropId.AUTO_FUNCTIONS_ROI_PRESET)
+
+            capabilities["auto_roi"] = {
+                "entries": [entry.name for entry in roi_property.entries],
+                "value": str(roi_property.value),
+            }
+
+        except Exception as error:
+            capabilities["auto_roi"] = None
+
+            self.logger.debug(
+                "Zone de mesure IC4 indisponible : %s",
+                self._format_error(error),
+            )
+
         return capabilities
+
+    def get_image_values(self):
+        """
+        Lecture légère des valeurs d'image actuelles d'une caméra IC4
+        ouverte (pour un affichage en direct) : exposition et gain
+        en cours, zone de mesure de l'automatique.
+
+        Retourne None si la caméra n'est pas une IC4 ouverte.
+        """
+        if self.camera_backend != self.BACKEND_IC4 or not self.is_open:
+            return None
+
+        property_map = self.ic4_grabber.device_property_map
+        values = {
+            "exposure_time": None,
+            "gain": None,
+            "auto_roi_rect": self._read_ic4_auto_roi_rect(property_map),
+        }
+
+        for key, prop_id in (
+            ("exposure_time", ic4.PropId.EXPOSURE_TIME),
+            ("gain", ic4.PropId.GAIN),
+        ):
+            try:
+                values[key] = float(property_map.get_value_float(prop_id))
+            except Exception:
+                pass
+
+        return values
+
+    def _read_ic4_auto_roi_rect(self, property_map):
+        """
+        Zone de l'image où l'automatique mesure la luminosité, en
+        fractions de l'image (0 à 1). None si la caméra ne la
+        fournit pas ou si la zone est désactivée (image entière).
+        """
+        try:
+            width = float(property_map.get_value_int(ic4.PropId.WIDTH))
+            height = float(property_map.get_value_int(ic4.PropId.HEIGHT))
+
+            if not property_map.get_value_bool(ic4.PropId.AUTO_FUNCTIONS_ROI_ENABLE):
+                return {"left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0}
+
+            left = property_map.get_value_int(ic4.PropId.AUTO_FUNCTIONS_ROI_LEFT)
+            top = property_map.get_value_int(ic4.PropId.AUTO_FUNCTIONS_ROI_TOP)
+            roi_width = property_map.get_value_int(ic4.PropId.AUTO_FUNCTIONS_ROI_WIDTH)
+            roi_height = property_map.get_value_int(ic4.PropId.AUTO_FUNCTIONS_ROI_HEIGHT)
+
+        except Exception:
+            return None
+
+        if width <= 0 or height <= 0:
+            return None
+
+        return {
+            "left": min(1.0, left / width),
+            "top": min(1.0, top / height),
+            "width": min(1.0, roi_width / width),
+            "height": min(1.0, roi_height / height),
+        }
+
+    def _read_ic4_numeric_capability(self, property_map, prop_id, label):
+        """
+        Lit minimum, maximum, pas, unité et valeur d'une propriété
+        numérique IC4. Retourne None si elle n'existe pas.
+        """
+        try:
+            prop = property_map.find(prop_id)
+
+            capability = {
+                "minimum": float(prop.minimum),
+                "maximum": float(prop.maximum),
+                "increment": None,
+                "unit": "",
+                "value": float(prop.value),
+            }
+
+        except Exception as error:
+            self.logger.debug(
+                "Capacité IC4 indisponible | %s | %s",
+                label,
+                self._format_error(error),
+            )
+            return None
+
+        # Le pas n'est lu que pour les entiers : sur les flottants, la
+        # DMK ne l'implémente pas et IC4 journalise une erreur.
+        if isinstance(prop, ic4.PropInteger):
+            try:
+                capability["increment"] = float(prop.increment)
+            except Exception:
+                pass
+
+        # L'unité n'est pas fournie par toutes les caméras.
+
+        try:
+            capability["unit"] = str(prop.unit or "")
+        except Exception:
+            pass
+
+        return capability
 
     @staticmethod
     def _align_integer_property_value(

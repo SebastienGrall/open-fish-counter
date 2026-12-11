@@ -1,9 +1,15 @@
 """
-Fenêtre de réglage de la détection, non bloquante.
+Fenêtre de réglages en direct, non bloquante.
+
+Deux onglets :
+- « Image caméra » : exposition, gain et automatismes d'une caméra IC4,
+  appliqués à chaud, avec la luminosité mesurée, la saturation et la
+  zone de mesure de l'automatique dessinée sur l'aperçu ;
+- « Détection » : méthode, filtres, déclenchement et seuils des
+  cellules, avec le niveau de mouvement et le masque en direct.
 
 L'acquisition continue pendant les réglages : chaque modification est
-appliquée immédiatement au détecteur, et des indicateurs en direct
-montrent l'effet obtenu (niveau de mouvement, seuils, objets filtrés).
+appliquée immédiatement, et des indicateurs montrent l'effet obtenu.
 
 Les modifications ne sont écrites dans la configuration qu'avec le
 bouton « Enregistrer ». « Annuler les modifications » revient aux
@@ -37,9 +43,12 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
+
+from ui.camera_image_controls import CameraImageControls
 
 COLOR_LEVEL = QColor(40, 110, 200)
 COLOR_TRIGGER = QColor(220, 40, 40)
@@ -48,6 +57,13 @@ COLOR_EVENT = QColor(255, 210, 210)
 COLOR_REJECTED = QColor(200, 200, 200)
 COLOR_PASS = QColor(60, 160, 60)
 COLOR_FILTERED = QColor(150, 150, 150)
+COLOR_WARNING = QColor(230, 120, 0)
+COLOR_ROI = QColor(255, 216, 0)
+
+# Niveau de gris à partir duquel un pixel est considéré saturé.
+SATURATION_LEVEL = 250
+# Part de pixels saturés au-delà de laquelle on alerte.
+SATURATION_WARNING_PERCENT = 1.0
 
 
 class ClickablePreview(QLabel):
@@ -255,6 +271,8 @@ class ThresholdGauge(QWidget):
         fixed_maximum=None,
         decimals=1,
         unit="",
+        threshold_label="seuil",
+        inactive_text="(filtre désactivé)",
         parent=None,
     ):
         super().__init__(parent)
@@ -264,6 +282,8 @@ class ThresholdGauge(QWidget):
         self.fixed_maximum = fixed_maximum
         self.decimals = decimals
         self.unit = unit
+        self.threshold_label = threshold_label
+        self.inactive_text = inactive_text
 
         self.value = 0.0
         self.threshold = 0.0
@@ -296,7 +316,8 @@ class ThresholdGauge(QWidget):
         )
 
     def _format(self, value):
-        return f"{value:.{self.decimals}f}{self.unit}"
+        text = f"{value:,.{self.decimals}f}".replace(",", " ")
+        return f"{text}{self.unit}"
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -340,9 +361,9 @@ class ThresholdGauge(QWidget):
         text = self._format(self.value)
 
         if active:
-            text += f"   (seuil {self._format(self.threshold)})"
-        else:
-            text += "   (filtre désactivé)"
+            text += f"   ({self.threshold_label} {self._format(self.threshold)})"
+        elif self.inactive_text:
+            text += f"   {self.inactive_text}"
 
         if self.note:
             text += f"   {self.note}"
@@ -356,10 +377,13 @@ class ThresholdGauge(QWidget):
 
 
 class DetectionPanel(QDialog):
-    """Fenêtre de réglage de la détection en direct."""
+    """Fenêtre de réglages en direct : image caméra et détection."""
 
     HISTORY_SECONDS = 10.0
     PREVIEW_WIDTH = 360
+    TABS = ("image", "detection")
+    # Lecture des valeurs de la caméra : une image sur N.
+    CAMERA_READ_INTERVAL = 10
 
     def __init__(self, main_window):
         super().__init__(main_window)
@@ -368,10 +392,14 @@ class DetectionPanel(QDialog):
         self.snapshot = None
         self.dirty = False
         self.frame_counter = 0
+        self.last_frame = None
+        self.camera_capabilities = {}
+        # Zone de mesure de l'automatique, en fractions de l'image.
+        self.auto_roi_rect = None
 
-        self.setWindowTitle("Réglage de la détection (en direct)")
+        self.setWindowTitle("Réglages en direct")
         self.setModal(False)
-        self.resize(1150, 780)
+        self.resize(1150, 800)
 
         root_layout = QVBoxLayout(self)
 
@@ -386,10 +414,17 @@ class DetectionPanel(QDialog):
         body = QHBoxLayout()
         root_layout.addLayout(body, 1)
 
+        self.settings_tabs = QTabWidget()
+        self.settings_tabs.addTab(self._build_image_settings_tab(), "Image caméra")
+        self.settings_tabs.addTab(self._build_settings_column(), "Détection")
+
         body.addWidget(self._build_live_column(), 3)
-        body.addWidget(self._build_settings_column(), 2)
+        body.addWidget(self.settings_tabs, 2)
 
         root_layout.addLayout(self._build_buttons())
+
+        self.settings_tabs.currentChanged.connect(self.on_tab_changed)
+        self.on_tab_changed()
 
     # ------------------------------------------------------------
     # Construction de l'interface
@@ -415,8 +450,12 @@ class DetectionPanel(QDialog):
         state_layout.addWidget(self.history_widget)
 
         layout.addWidget(state_group)
+        self.state_group = state_group
+
+        layout.addWidget(self._build_image_gauges_group())
 
         gauges_group = QGroupBox("Indicateurs et seuils actuels")
+        self.gauges_group = gauges_group
         gauges_layout = QFormLayout(gauges_group)
 
         self.cell_gauge = ThresholdGauge(
@@ -488,17 +527,14 @@ class DetectionPanel(QDialog):
         layout.addWidget(gauges_group)
 
         preview_group = QGroupBox("Masque de détection")
+        self.preview_group = preview_group
         preview_layout = QVBoxLayout(preview_group)
 
-        self.preview_checkbox = QCheckBox("Afficher le masque")
+        self.preview_checkbox = QCheckBox("Afficher l'aperçu")
         self.preview_checkbox.setChecked(True)
         preview_layout.addWidget(self.preview_checkbox)
 
         self.preview_label = ClickablePreview()
-        self.preview_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.preview_label.setToolTip(
-            "Cliquer sur une cellule pour la sélectionner et régler son seuil."
-        )
         self.preview_label.clicked.connect(self.on_preview_clicked)
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_label.setMinimumHeight(200)
@@ -510,7 +546,7 @@ class DetectionPanel(QDialog):
         )
         preview_layout.addWidget(self.preview_label, 1)
 
-        legend = QLabel(
+        self.detection_legend = QLabel(
             "<span style='color:#e02020'>■</span> conservé (compte "
             "pour la détection) &nbsp; "
             "<span style='color:#f0a000'>■</span> éliminé par les "
@@ -519,12 +555,117 @@ class DetectionPanel(QDialog):
             " &nbsp; <span style='color:#ffd800'>□</span> cellule "
             "sélectionnée (cliquer pour sélectionner)"
         )
-        legend.setWordWrap(True)
-        preview_layout.addWidget(legend)
+        self.detection_legend.setWordWrap(True)
+        preview_layout.addWidget(self.detection_legend)
+
+        self.image_legend = QLabel(
+            "Image complète, telle qu'elle est filmée et enregistrée. "
+            "<span style='color:#ff00ff'>■</span> pixels saturés (blanc "
+            "pur : détail perdu) &nbsp; "
+            "<span style='color:#e0b000'>┅</span> zone où l'automatique "
+            "mesure la luminosité (elle ne recadre pas l'image ; la "
+            "détection se règle avec les cellules)."
+        )
+        self.image_legend.setWordWrap(True)
+        preview_layout.addWidget(self.image_legend)
 
         layout.addWidget(preview_group, 1)
 
         return column
+
+    def _build_image_gauges_group(self):
+        group = QGroupBox("Image en direct")
+        self.image_gauges_group = group
+        form = QFormLayout(group)
+
+        self.brightness_gauge = ThresholdGauge(
+            above_color=COLOR_LEVEL,
+            below_color=COLOR_LEVEL,
+            fixed_maximum=255.0,
+            decimals=0,
+            threshold_label="cible",
+            inactive_text="(exposition et gain en manuel)",
+        )
+        self.brightness_gauge.setToolTip(
+            "Luminosité moyenne de l'image dans la zone de mesure "
+            "(0 = noir, 255 = blanc), comparée à la luminosité cible "
+            "de l'automatique (repère orange).\nEn automatique, la "
+            "caméra ajuste exposition et gain pour s'en approcher.\n"
+            "Valeur approximative : calculée sur l'image reçue."
+        )
+        form.addRow("Luminosité mesurée :", self.brightness_gauge)
+
+        self.saturation_gauge = ThresholdGauge(
+            above_color=COLOR_WARNING,
+            below_color=COLOR_PASS,
+            unit=" %",
+            threshold_label="alerte au-delà de",
+        )
+        self.saturation_gauge.setToolTip(
+            "Part des cellules actives complètement blanche (saturée), en "
+            "magenta sur l'aperçu ; à droite, la part sur l'image entière.\n"
+            "Les reflets hors des cellules actives sont sans effet.\n"
+            "Un poisson qui passe devant une zone saturée "
+            "est mal vu : baisser l'exposition, le gain ou la "
+            "luminosité cible."
+        )
+        form.addRow("Saturés (cellules actives) :", self.saturation_gauge)
+
+        self.image_advice_label = QLabel("")
+        self.image_advice_label.setWordWrap(True)
+        self.image_advice_label.setStyleSheet("color: #b06000;")
+        form.addRow(self.image_advice_label)
+
+        self.exposure_gauge = ThresholdGauge(
+            above_color=COLOR_WARNING,
+            below_color=COLOR_LEVEL,
+            decimals=0,
+            unit=" µs",
+            threshold_label="1/fréquence =",
+            inactive_text="",
+        )
+        self.exposure_gauge.setToolTip(
+            "Temps d'exposition utilisé par la caméra en ce moment.\n"
+            "Plus il est long, plus les poissons rapides sont flous.\n"
+            "Au-delà de 1/fréquence (repère orange), la caméra ne "
+            "tient plus la fréquence d'images demandée."
+        )
+        form.addRow("Exposition actuelle :", self.exposure_gauge)
+
+        self.gain_gauge = ThresholdGauge(
+            above_color=COLOR_WARNING,
+            below_color=COLOR_LEVEL,
+            threshold_label="max. auto",
+            inactive_text="",
+        )
+        self.gain_gauge.setToolTip(
+            "Gain utilisé par la caméra en ce moment. Un gain élevé "
+            "ajoute du bruit, source de fausses détections."
+        )
+        form.addRow("Gain actuel :", self.gain_gauge)
+
+        self.camera_values_label = QLabel("")
+        self.camera_values_label.setWordWrap(True)
+        self.camera_values_label.setStyleSheet("color: gray;")
+        form.addRow(self.camera_values_label)
+
+        return group
+
+    def _build_image_settings_tab(self):
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        self.image_controls = CameraImageControls()
+        self.image_controls.changed.connect(self.on_image_setting_changed)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 6, 0)
+        layout.addWidget(self.image_controls)
+        scroll.setWidget(content)
+
+        return scroll
 
     def _build_settings_column(self):
         scroll = QScrollArea()
@@ -822,7 +963,6 @@ class DetectionPanel(QDialog):
 
         self.revert_button.clicked.connect(self.revert)
         self.save_button.clicked.connect(self.save)
-        self.last_frame = None
         close_button.clicked.connect(self.close)
 
         layout.addWidget(self.revert_button)
@@ -884,16 +1024,47 @@ class DetectionPanel(QDialog):
     # Ouverture, enregistrement, annulation
     # ------------------------------------------------------------
 
-    def open_panel(self):
+    def open_panel(self, tab="detection"):
         if not self.isVisible():
+            self.camera_capabilities = self.main_window.camera_manager.get_camera_capabilities()
+            self.auto_roi_rect = self.camera_capabilities.get("auto_roi_rect")
             self.snapshot = self._capture_state()
             self._load_controls(self.snapshot)
             self._set_dirty(False)
             self.history_widget.clear()
 
+        if tab in self.TABS:
+            self.settings_tabs.setCurrentIndex(self.TABS.index(tab))
+
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def current_tab(self):
+        return self.TABS[self.settings_tabs.currentIndex()]
+
+    def on_tab_changed(self, *_):
+        image = self.current_tab() == "image"
+
+        self.image_gauges_group.setVisible(image)
+        self.state_group.setVisible(not image)
+        self.gauges_group.setVisible(not image)
+        self.image_legend.setVisible(image)
+        self.detection_legend.setVisible(not image)
+
+        if image:
+            self.preview_group.setTitle("Image caméra")
+            self.preview_label.setCursor(Qt.CursorShape.ArrowCursor)
+            self.preview_label.setToolTip("")
+        else:
+            self.preview_group.setTitle("Masque de détection")
+            self.preview_label.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.preview_label.setToolTip(
+                "Cliquer sur une cellule pour la sélectionner et régler son seuil."
+            )
+
+        if self.last_frame is not None:
+            self._refresh_preview()
 
     def _capture_state(self):
         window = self.main_window
@@ -904,9 +1075,16 @@ class DetectionPanel(QDialog):
             "no_motion_delay": window.no_motion_delay,
             "pre_event_seconds": window.pre_event_seconds,
             "cells": copy.deepcopy(window.video_widget.cells),
+            "camera_image": dict(window.get_camera_image_settings()),
         }
 
     def _load_controls(self, state):
+        self.image_controls.load(
+            state["camera_image"],
+            self.camera_capabilities,
+            self.main_window.camera_manager.get_recording_fps(),
+        )
+
         detector = state["detector"]
 
         widgets = (
@@ -977,6 +1155,13 @@ class DetectionPanel(QDialog):
         self._update_field_states()
         self._set_dirty(True)
 
+    def on_image_setting_changed(self):
+        self.main_window.set_camera_image_settings(self.image_controls.values())
+        self._set_dirty(True)
+        # Relecture rapide : l'effet (zone de mesure, valeurs) s'affiche
+        # sans attendre la prochaine lecture périodique.
+        self._read_camera_values()
+
     def _set_pre_event_seconds(self, seconds):
         window = self.main_window
 
@@ -995,6 +1180,10 @@ class DetectionPanel(QDialog):
         self.relearn_button.setEnabled(uses_background)
 
     def on_preview_clicked(self, x_ratio, y_ratio):
+        # Sélection de cellule : seulement sur l'onglet Détection.
+        if self.current_tab() != "detection":
+            return
+
         detector = self.main_window.motion_detector
 
         col = min(detector.grid_cols - 1, int(x_ratio * detector.grid_cols))
@@ -1005,10 +1194,7 @@ class DetectionPanel(QDialog):
         self.main_window.on_cell_selected(row * detector.grid_cols + col)
 
         if self.last_frame is not None:
-            self._update_preview(
-                self.last_frame,
-                self.main_window.video_widget.cells,
-            )
+            self._refresh_preview()
 
     def refresh_cell_controls(self):
         """Affiche la cellule sélectionnée et ses réglages."""
@@ -1051,10 +1237,7 @@ class DetectionPanel(QDialog):
         self._set_dirty(True)
 
         if self.last_frame is not None:
-            self._update_preview(
-                self.last_frame,
-                window.video_widget.cells,
-            )
+            self._refresh_preview()
 
     def relearn_background(self):
         self.main_window.motion_detector.reset()
@@ -1077,14 +1260,39 @@ class DetectionPanel(QDialog):
     def save(self):
         self.main_window.save_grid_config()
         self.main_window.logger.info(
-            "Réglages de détection enregistrés : %s | confirmation=%d | délai=%.1f s",
+            "Réglages enregistrés : détection %s | confirmation=%d | délai=%.1f s | image %s",
             self.main_window.motion_detector.get_settings(),
             self.main_window.required_motion_frames,
             self.main_window.no_motion_delay,
+            self.main_window.get_camera_image_settings(),
         )
 
         self.snapshot = self._capture_state()
         self._set_dirty(False)
+
+    def _revert_camera_image(self, saved):
+        """
+        Remet la caméra dans l'état de l'ouverture de la fenêtre.
+
+        Un automatisme à None signifie « réglage laissé à la caméra » :
+        s'il a été modifié entre-temps, on réapplique la valeur lue sur
+        la caméra à l'ouverture, puis on remet None dans la
+        configuration.
+        """
+        window = self.main_window
+
+        if window.get_camera_image_settings() == saved:
+            return
+
+        to_apply = dict(saved)
+        caps = self.camera_capabilities
+
+        for key in ("auto_reference", "auto_roi"):
+            if to_apply.get(key) is None and caps.get(key):
+                to_apply[key] = caps[key].get("value")
+
+        window.set_camera_image_settings(to_apply)
+        window.camera_auto_settings = {key: saved.get(key) for key in window.camera_auto_settings}
 
     def revert(self):
         if self.snapshot is None:
@@ -1093,6 +1301,7 @@ class DetectionPanel(QDialog):
         window = self.main_window
         state = self.snapshot
 
+        self._revert_camera_image(state["camera_image"])
         window.motion_detector.apply_settings(state["detector"])
         window.required_motion_frames = state["required_motion_frames"]
         window.no_motion_delay = state["no_motion_delay"]
@@ -1115,7 +1324,7 @@ class DetectionPanel(QDialog):
             answer = QMessageBox.question(
                 self,
                 "Modifications non enregistrées",
-                "Les réglages de détection ont été modifiés.\nVoulez-vous les enregistrer ?",
+                "Les réglages ont été modifiés.\nVoulez-vous les enregistrer ?",
                 QMessageBox.StandardButton.Save
                 | QMessageBox.StandardButton.Discard
                 | QMessageBox.StandardButton.Cancel,
@@ -1236,9 +1445,250 @@ class DetectionPanel(QDialog):
 
         self.cells_summary_label.setText(self._cells_summary(cells, enabled_cells))
 
-        # L'aperçu est plus coûteux : une image sur trois suffit.
-        if self.preview_checkbox.isChecked() and self.frame_counter % 3 == 0:
-            self._update_preview(frame, cells)
+        image_tab = self.current_tab() == "image"
+
+        if image_tab and self.frame_counter % self.CAMERA_READ_INTERVAL == 0:
+            self._read_camera_values()
+
+        # Aperçu et mesures d'image plus coûteux : une image sur trois.
+        if self.frame_counter % 3 == 0:
+            if image_tab:
+                self._update_image_gauges(frame)
+
+            if self.preview_checkbox.isChecked():
+                self._refresh_preview()
+
+    def _refresh_preview(self):
+        if self.current_tab() == "image":
+            self._update_image_preview(self.last_frame)
+        else:
+            self._update_preview(self.last_frame, self.main_window.video_widget.cells)
+
+    def _read_camera_values(self):
+        """Exposition, gain et zone de mesure actuels de la caméra."""
+        camera = self.main_window.camera_manager
+        values = camera.get_image_values()
+        fps = camera.get_recording_fps()
+
+        if values is None:
+            self.exposure_gauge.setVisible(False)
+            self.gain_gauge.setVisible(False)
+            self.camera_values_label.setText(
+                "Exposition et gain ne sont lisibles qu'avec une caméra The Imaging Source (IC4)."
+            )
+            return
+
+        self.camera_values_label.setText("")
+        self.auto_roi_rect = values.get("auto_roi_rect")
+        exposure = values.get("exposure_time")
+        gain = values.get("gain")
+
+        self.image_controls.set_current_values(exposure, gain, fps)
+        settings = self.main_window.get_camera_image_settings()
+
+        self.exposure_gauge.setVisible(exposure is not None)
+
+        if exposure is not None:
+            self.exposure_gauge.set_values(
+                exposure,
+                1000000.0 / fps if fps else 0.0,
+                note="(auto)" if settings["exposure_auto"] else "(manuel)",
+            )
+
+        self.gain_gauge.setVisible(gain is not None)
+
+        if gain is not None:
+            gain_capability = self.camera_capabilities.get("gain") or {}
+            self.gain_gauge.unit = (
+                f" {gain_capability['unit']}" if gain_capability.get("unit") else ""
+            )
+            self.gain_gauge.fixed_maximum = gain_capability.get("maximum")
+            gain_max = settings.get("gain_auto_max")
+
+            if settings["gain_auto"] and gain_max is not None:
+                limit = float(gain_max)
+            else:
+                limit = 0.0
+
+            self.gain_gauge.set_values(
+                gain,
+                limit,
+                note="(auto)" if settings["gain_auto"] else "(manuel)",
+            )
+
+    def _roi_bounds(self, width, height):
+        """Zone de mesure en pixels (x1, y1, x2, y2), image entière par défaut."""
+        rect = self.auto_roi_rect or {"left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0}
+
+        x1 = int(round(rect["left"] * width))
+        y1 = int(round(rect["top"] * height))
+        x2 = int(round((rect["left"] + rect["width"]) * width))
+        y2 = int(round((rect["top"] + rect["height"]) * height))
+
+        x1 = min(max(0, x1), width - 1)
+        y1 = min(max(0, y1), height - 1)
+
+        return x1, y1, max(x1 + 1, min(width, x2)), max(y1 + 1, min(height, y2))
+
+    def _update_image_gauges(self, frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+        height, width = gray.shape[:2]
+        x1, y1, x2, y2 = self._roi_bounds(width, height)
+
+        brightness = float(gray[y1:y2, x1:x2].mean())
+        saturated_mask = gray >= SATURATION_LEVEL
+        saturated_all = float(np.count_nonzero(saturated_mask)) * 100.0 / gray.size
+        saturated_active = self._saturation_in_active_cells(saturated_mask)
+
+        settings = self.main_window.get_camera_image_settings()
+        any_auto = settings["exposure_auto"] or settings["gain_auto"]
+        target = self.image_controls.auto_reference_spinbox.value() if any_auto else 0
+
+        if self.camera_capabilities.get("auto_reference") is None:
+            # Pas de luminosité cible connue (caméra OpenCV).
+            self.brightness_gauge.inactive_text = ""
+            target = 0
+        else:
+            self.brightness_gauge.inactive_text = "(exposition et gain en manuel)"
+
+        self.brightness_gauge.set_values(brightness, target)
+        self.saturation_gauge.set_values(
+            saturated_active,
+            SATURATION_WARNING_PERCENT,
+            note=f"image entière : {saturated_all:.1f} %",
+        )
+        self.image_advice_label.setText(
+            self._saturation_advice(saturated_active, saturated_all, settings, brightness, target)
+        )
+
+    def _saturation_in_active_cells(self, saturated_mask):
+        """Part de pixels saturés dans les cellules actives (en %)."""
+        detector = self.main_window.motion_detector
+        cells = self.main_window.video_widget.cells
+        rows, cols = detector.grid_rows, detector.grid_cols
+        height, width = saturated_mask.shape[:2]
+        count = 0
+        total = 0
+
+        for cell_id, cell in cells.items():
+            if not cell["enabled"] or cell_id >= rows * cols:
+                continue
+
+            row, col = divmod(cell_id, cols)
+            region = saturated_mask[
+                row * height // rows : (row + 1) * height // rows,
+                col * width // cols : (col + 1) * width // cols,
+            ]
+            count += int(np.count_nonzero(region))
+            total += region.size
+
+        return count * 100.0 / total if total else 0.0
+
+    @staticmethod
+    def _saturation_advice(saturated_active, saturated_all, settings, brightness, target):
+        if saturated_active < SATURATION_WARNING_PERCENT:
+            if saturated_all >= SATURATION_WARNING_PERCENT:
+                return (
+                    "Les pixels saturés sont hors des cellules actives (reflets de "
+                    "surface, éclairage…) : sans effet sur la détection."
+                )
+            return ""
+
+        if settings["exposure_auto"] or settings["gain_auto"]:
+            text = (
+                "Saturation dans les cellules actives. En automatique, la caméra "
+                "règle seule l'exposition pour obtenir la luminosité cible dans la "
+                "zone de mesure : changer le temps ou le gain manuel est sans effet, "
+                "et le maximum de l'automatique ne fait que plafonner. Baisser la "
+                "luminosité cible, ou passer en manuel."
+            )
+            if target and brightness < target * 0.9:
+                text += (
+                    " La zone de mesure est plus sombre que la cible : l'automatique "
+                    "éclaircit tout et brûle les parties claires. Choisir une zone "
+                    "de mesure sur la partie claire (centre) aide aussi."
+                )
+            return text
+
+        if settings["gain"] > 0:
+            return (
+                "Saturation dans les cellules actives : baisser d'abord le gain "
+                "(il ajoute du bruit), puis le temps d'exposition."
+            )
+
+        return "Saturation dans les cellules actives : baisser le temps d'exposition."
+
+    def _update_image_preview(self, frame):
+        height, width = frame.shape[:2]
+        scale = self.PREVIEW_WIDTH / width
+        size = (
+            self.PREVIEW_WIDTH,
+            max(1, int(round(height * scale))),
+        )
+
+        if frame.ndim == 2:
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+
+        small = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        preview = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+        preview[gray >= SATURATION_LEVEL] = (255, 0, 255)
+
+        # Grille des cellules, discrète : repère pour comparer avec
+        # l'onglet Détection.
+        detector = self.main_window.motion_detector
+        rows = detector.grid_rows
+        cols = detector.grid_cols
+        preview_height, preview_width = preview.shape[:2]
+
+        for row in range(1, rows):
+            y = row * preview_height // rows
+            preview[y, :] = (preview[y, :] * 0.5 + 64).astype(np.uint8)
+
+        for col in range(1, cols):
+            x = col * preview_width // cols
+            preview[:, x] = (preview[:, x] * 0.5 + 64).astype(np.uint8)
+
+        pixmap = self._to_pixmap(preview)
+
+        # Zone de mesure en pointillés, dessinée après la mise à
+        # l'échelle pour rester nette.
+        if self.auto_roi_rect is not None and pixmap.width() > 0:
+            x1, y1, x2, y2 = self._roi_bounds(pixmap.width(), pixmap.height())
+            painter = QPainter(pixmap)
+            pen = QPen(COLOR_ROI, 2)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.drawRect(x1 + 1, y1 + 1, x2 - x1 - 3, y2 - y1 - 3)
+
+            painter.fillRect(QRectF(x1 + 3, y1 + 3, 190, 16), QColor(0, 0, 0, 150))
+            painter.setPen(COLOR_ROI)
+            painter.drawText(
+                QRectF(x1 + 6, y1 + 3, 186, 16),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                "mesure de l'automatique",
+            )
+            painter.end()
+
+        self.preview_label.setPixmap(pixmap)
+
+    def _to_pixmap(self, preview):
+        """Image RGB numpy vers QPixmap à la taille de l'aperçu."""
+        preview = np.ascontiguousarray(preview)
+        preview_height, preview_width = preview.shape[:2]
+        image = QImage(
+            preview.data,
+            preview_width,
+            preview_height,
+            preview_width * 3,
+            QImage.Format.Format_RGB888,
+        ).copy()
+
+        return QPixmap.fromImage(image).scaled(
+            self.preview_label.size(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
 
     def _update_state_label(self, triggered):
         window = self.main_window
@@ -1354,18 +1804,4 @@ class DetectionPanel(QDialog):
                 2,
             )
 
-        preview = np.ascontiguousarray(preview)
-        image = QImage(
-            preview.data,
-            preview_width,
-            preview_height,
-            preview_width * 3,
-            QImage.Format.Format_RGB888,
-        ).copy()
-
-        pixmap = QPixmap.fromImage(image).scaled(
-            self.preview_label.size(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self.preview_label.setPixmap(pixmap)
+        self.preview_label.setPixmap(self._to_pixmap(preview))

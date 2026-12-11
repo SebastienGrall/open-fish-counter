@@ -31,6 +31,7 @@ from logging_utils.log_manager import (
 from motion.motion_detector import MotionDetector
 from recording.frame_buffer import FrameBuffer
 from recording.video_recorder import VideoRecorder
+from ui.about_dialog import AboutDialog
 from ui.detection_panel import DetectionPanel
 from ui.settings_dialog import SettingsDialog
 from ui.video_widget import VideoWidget
@@ -232,6 +233,11 @@ class MainWindow(QMainWindow):
             )
         )
 
+        # Bornes et cible des automatismes IC4 (None = réglage caméra).
+        self.camera_auto_settings = {
+            key: camera_config.get(key) for key in CameraManager.AUTO_SETTING_KEYS
+        }
+
         self.required_motion_frames = int(
             detection_config.get(
                 "required_motion_frames",
@@ -403,6 +409,7 @@ class MainWindow(QMainWindow):
             exposure_time=(self.camera_exposure_time),
             gain_auto=(self.camera_gain_auto),
             gain=self.camera_gain,
+            **self.camera_auto_settings,
         )
 
         camera_opened = self.camera_manager.open()
@@ -604,9 +611,20 @@ class MainWindow(QMainWindow):
             self,
         )
         self.camera_settings_action.setToolTip(
-            "Type de caméra, résolution, fréquence, exposition et gain."
+            "Type de caméra, résolution et fréquence (acquisition en pause)."
         )
         self.camera_settings_action.triggered.connect(lambda: self.open_settings_dialog("camera"))
+
+        self.image_settings_action = QAction(
+            "Réglage de l'image (en direct)…",
+            self,
+        )
+        self.image_settings_action.setShortcut("Ctrl+I")
+        self.image_settings_action.setToolTip(
+            "Exposition, gain et automatismes de la caméra IC4, réglés "
+            "en voyant l'image, sans interrompre l'acquisition."
+        )
+        self.image_settings_action.triggered.connect(lambda: self.open_live_panel("image"))
 
         self.detection_settings_action = QAction(
             "Réglage de la détection (en direct)…",
@@ -617,7 +635,7 @@ class MainWindow(QMainWindow):
             "Mode, sensibilité, filtres, seuils des cellules et "
             "pré-buffer, réglés sans interrompre l'acquisition."
         )
-        self.detection_settings_action.triggered.connect(self.open_detection_panel)
+        self.detection_settings_action.triggered.connect(lambda: self.open_live_panel("detection"))
 
         about_action = QAction("À propos", self)
         about_action.triggered.connect(self.show_about)
@@ -625,6 +643,7 @@ class MainWindow(QMainWindow):
         menu_bar = self.menuBar()
 
         settings_menu = menu_bar.addMenu("&Paramètres")
+        settings_menu.addAction(self.image_settings_action)
         settings_menu.addAction(self.detection_settings_action)
         settings_menu.addSeparator()
         settings_menu.addAction(self.station_settings_action)
@@ -634,17 +653,59 @@ class MainWindow(QMainWindow):
         help_menu.addAction(about_action)
 
     def show_about(self):
-        QMessageBox.about(
-            self,
-            f"À propos de {APP_NAME}",
-            f"<b>{APP_NAME}</b><br>Version {APP_VERSION}<br><br>Configuration : {self.config_file}",
-        )
+        camera = self.camera_manager
+        device = camera.ic4_device or {}
+        actual = camera.get_actual_settings()
 
-    def open_detection_panel(self):
+        AboutDialog(
+            camera={
+                "backend": camera.camera_backend,
+                "model": device.get("model"),
+                "serial": device.get("serial") or camera.camera_serial,
+                "width": actual["width"],
+                "height": actual["height"],
+                "fps": actual["fps"],
+                "is_open": camera.is_open,
+            },
+            files={
+                "configuration": self.config_file,
+                "recordings": self.recordings_directory,
+                "logs": self.logs_directory,
+            },
+            parent=self,
+        ).exec()
+
+    def open_live_panel(self, tab="detection"):
+        """Fenêtre de réglages en direct, sur l'onglet demandé."""
         if self.detection_panel is None:
             self.detection_panel = DetectionPanel(self)
 
-        self.detection_panel.open_panel()
+        self.detection_panel.open_panel(tab)
+
+    def get_camera_image_settings(self):
+        """Exposition, gain et automatismes mémorisés."""
+        return {
+            "exposure_auto": self.camera_exposure_auto,
+            "exposure_time": self.camera_exposure_time,
+            "gain_auto": self.camera_gain_auto,
+            "gain": self.camera_gain,
+            **self.camera_auto_settings,
+        }
+
+    def set_camera_image_settings(self, values):
+        """
+        Mémorise et applique exposition, gain et automatismes
+        (à chaud sur une caméra IC4).
+        """
+        self.camera_exposure_auto = bool(values["exposure_auto"])
+        self.camera_exposure_time = max(1.0, float(values["exposure_time"]))
+        self.camera_gain_auto = bool(values["gain_auto"])
+        self.camera_gain = max(0.0, float(values["gain"]))
+        self.camera_auto_settings = {
+            key: values.get(key) for key in CameraManager.AUTO_SETTING_KEYS
+        }
+
+        self.apply_camera_image_settings()
 
     def update_frame(self):
         if not self.camera_manager.is_open:
@@ -944,6 +1005,7 @@ class MainWindow(QMainWindow):
                 "exposure_time": (self.camera_exposure_time),
                 "gain_auto": (self.camera_gain_auto),
                 "gain": self.camera_gain,
+                **self.camera_auto_settings,
             },
             "detection": {
                 **self.motion_detector.get_settings(),
@@ -1096,10 +1158,6 @@ class MainWindow(QMainWindow):
                 camera_actual_height=actual_settings["height"],
                 camera_actual_fps=actual_settings["fps"],
                 camera_capabilities=camera_capabilities,
-                camera_exposure_auto=(self.camera_exposure_auto),
-                camera_exposure_time=(self.camera_exposure_time),
-                camera_gain_auto=(self.camera_gain_auto),
-                camera_gain=self.camera_gain,
                 initial_tab=initial_tab,
                 parent=self,
             )
@@ -1227,51 +1285,15 @@ class MainWindow(QMainWindow):
 
         new_camera_fps = float(settings["camera_fps"])
 
-        new_camera_exposure_auto = bool(
-            settings.get(
-                "camera_exposure_auto",
-                True,
-            )
-        )
-
-        new_camera_exposure_time = max(
-            1.0,
-            float(
-                settings.get(
-                    "camera_exposure_time",
-                    5000.0,
-                )
-            ),
-        )
-
-        new_camera_gain_auto = bool(
-            settings.get(
-                "camera_gain_auto",
-                True,
-            )
-        )
-
-        new_camera_gain = max(
-            0.0,
-            float(
-                settings.get(
-                    "camera_gain",
-                    0.0,
-                )
-            ),
-        )
-
-        camera_changed = (
+        # Changement de caméra, de résolution ou de fréquence :
+        # le flux doit être rouvert.
+        camera_restart_needed = (
             new_camera_backend != self.camera_backend
             or new_camera_serial != self.camera_serial
             or new_camera_index != self.camera_index
             or new_camera_width != self.camera_width
             or new_camera_height != self.camera_height
             or new_camera_fps != self.camera_fps
-            or new_camera_exposure_auto != self.camera_exposure_auto
-            or new_camera_exposure_time != self.camera_exposure_time
-            or new_camera_gain_auto != self.camera_gain_auto
-            or new_camera_gain != self.camera_gain
         )
 
         self.camera_backend = new_camera_backend
@@ -1285,14 +1307,6 @@ class MainWindow(QMainWindow):
         self.camera_height = new_camera_height
 
         self.camera_fps = new_camera_fps
-
-        self.camera_exposure_auto = new_camera_exposure_auto
-
-        self.camera_exposure_time = new_camera_exposure_time
-
-        self.camera_gain_auto = new_camera_gain_auto
-
-        self.camera_gain = new_camera_gain
 
         requested_recordings_directory = str(
             settings.get(
@@ -1372,7 +1386,8 @@ class MainWindow(QMainWindow):
         self.last_disk_status = None
         self.check_disk_usage()
 
-        if camera_changed:
+        # Exposition et gain sont réglés dans la fenêtre en direct.
+        if camera_restart_needed:
             self.restart_camera()
 
         print("Paramètres généraux appliqués :")
@@ -1390,6 +1405,25 @@ class MainWindow(QMainWindow):
         print(f"- Pré-buffer : {self.pre_event_seconds:.1f} s")
 
         print(f"- Banque d'images : {'activée' if self.snapshots_enabled else 'désactivée'}")
+
+    def apply_camera_image_settings(self):
+        """
+        Applique exposition, gain et automatismes sans couper le flux
+        (IC4). Sinon, redémarre la caméra.
+        """
+        self.camera_manager.update_settings(
+            exposure_auto=self.camera_exposure_auto,
+            exposure_time=self.camera_exposure_time,
+            gain_auto=self.camera_gain_auto,
+            gain=self.camera_gain,
+            **self.camera_auto_settings,
+        )
+
+        if self.camera_manager.apply_image_settings_live():
+            self.logger.info("Réglages d'image appliqués sans redémarrer la caméra.")
+            return
+
+        self.restart_camera()
 
     def restart_camera(self):
         self.timer.stop()
@@ -1419,6 +1453,7 @@ class MainWindow(QMainWindow):
             exposure_time=(self.camera_exposure_time),
             gain_auto=(self.camera_gain_auto),
             gain=self.camera_gain,
+            **self.camera_auto_settings,
         )
 
         self.update_camera_settings_status()

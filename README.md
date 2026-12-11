@@ -28,8 +28,22 @@ Le logiciel fonctionne sous Windows et Debian avec :
 - dédoublonnage des caméras GigE détectées sur plusieurs interfaces réseau ;
 - reconnexion automatique après une perte de caméra ;
 - configuration de la résolution et de la fréquence d’acquisition ;
-- réglage de l’exposition automatique ou manuelle pour les caméras IC4 ;
-- réglage du gain automatique ou manuel pour les caméras IC4.
+- réglage de l’exposition et du gain (automatiques ou manuels) des caméras IC4 **en direct**, sans interrompre l'acquisition (voir ci-dessous).
+
+### Réglage de l'image (caméras IC4)
+
+Dans *Paramètres › Réglage de l'image (en direct)* (`Ctrl+I`), onglet *Image caméra* de la fenêtre de réglages en direct :
+
+- exposition et gain, automatiques ou manuels, avec les plages lues sur la caméra ; en passant en manuel, la valeur trouvée par l'automatique sert de point de départ ;
+- exposition maximale de l'automatique (la limiter, par exemple à 5 000–10 000 µs, réduit le flou des poissons rapides : le gain compense) et gain maximal ;
+- luminosité cible et zone de mesure de l'automatique : ils ne servent que si l'exposition ou le gain est en automatique ;
+- avertissement lorsque l'exposition est trop longue pour tenir la fréquence demandée.
+
+La zone de mesure indique seulement où la caméra mesure la luminosité pour son automatique. Elle ne recadre pas l'image : tout est filmé et enregistré, et la détection se limite avec l'activation des cellules. Elle est dessinée en pointillés jaunes sur l'aperçu.
+
+L'aperçu montre l'image entière, les pixels saturés en magenta, et des jauges : luminosité mesurée dans la zone comparée à la cible, part de pixels saturés, exposition et gain actuels de la caméra.
+
+*Paramètres › Caméra* ne garde que le type de caméra, la résolution et la fréquence, qui demandent de redémarrer l'acquisition.
 
 ### Détection de mouvement
 
@@ -56,7 +70,7 @@ Filtres anti-bruit applicables dans tous les modes :
 
 Avec ces filtres, le pourcentage par cellule ne compte que les objets conservés : un seuil de cellule de 1 à 2 % est alors suffisant.
 
-Ces réglages se font **en direct**, sans interrompre l'acquisition, dans *Paramètres › Réglage de la détection* (`Ctrl+D`). La fenêtre affiche :
+Ces réglages se font **en direct**, sans interrompre l'acquisition, dans *Paramètres › Réglage de la détection* (`Ctrl+D`), onglet *Détection* de la fenêtre de réglages en direct. La fenêtre affiche :
 
 - l'historique des dernières secondes : mouvement maximal, seuil de cellule, déclenchements et événements ;
 - des jauges avec le seuil actuel : cellule la plus active, mouvement global, surface et compacité du plus grand objet ;
@@ -145,7 +159,7 @@ Un manifeste JSON global est également créé pour chaque événement.
 
 ### Configuration et journalisation
 
-- menu *Paramètres* : réglage de la détection en direct, station et enregistrement, caméra ;
+- menu *Paramètres* : réglage de l'image et de la détection en direct, station et enregistrement, caméra ;
 - paramètres de la station, de l'enregistrement et de la caméra regroupés par onglets, avec défilement pour les petits écrans ;
 - sauvegarde de la configuration dans le dossier utilisateur ;
 - migration d’une ancienne configuration du projet ;
@@ -261,6 +275,12 @@ python tools/list_opencv_cameras.py
 python tools/list_ic4_cameras.py
 ```
 
+Afficher les capacités réelles d'une caméra IC4 (plages d'exposition et de gain, automatismes, niveau de noir, gamma), en lecture seule :
+
+```bash
+python tools/ic4_properties.py --serial NUMERO_DE_SERIE
+```
+
 Tester le flux d’une caméra IC4 :
 
 ```bash
@@ -292,17 +312,30 @@ La configuration de ruff et de pytest se trouve dans `pyproject.toml`.
 
 ## Construction Windows
 
-Construire l’application et l’installateur :
+Prérequis : Windows 10/11 x64, environnement virtuel actif avec `requirements.txt`, `requirements-ic4.txt` et `requirements-dev.txt`, et [Inno Setup](https://jrsoftware.org/isinfo.php) 6 ou 7.
+
+La version, l'organisme, la description, le copyright et la licence sont définis à un seul endroit, `src/version.py`. Ils alimentent la fenêtre *Aide › À propos*, les propriétés de l'exécutable Windows et l'installateur. Pour une nouvelle version, il suffit de modifier `APP_VERSION`.
+
+Construire l’application et l’installateur, depuis la racine du projet :
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File packaging\windowsuild-installer.ps1
+powershell -ExecutionPolicy Bypass -File packaging\windows\build-installer.ps1
 ```
 
-L’installateur est généré dans :
+Le script :
 
-```text
-packaging/windows/output/
-```
+1. vérifie Python et PyInstaller ;
+2. contrôle le projet (compilation, `ruff format --check`, `ruff check`, `pytest`) ; l'option `-SkipChecks` saute ruff et pytest ;
+3. génère les métadonnées de l'exécutable à partir de `src/version.py` ;
+4. construit l'application portable ;
+5. construit l'installateur.
+
+Résultats :
+
+- `dist/OpenFishCounter/` : application portable ;
+- `packaging/windows/output/OpenFishCounter-X.Y.Z-Setup.exe` : installateur.
+
+Tester l'installateur sur un poste sans Python avant une livraison.
 
 ## Construction du paquet Debian
 

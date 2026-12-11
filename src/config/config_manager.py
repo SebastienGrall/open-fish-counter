@@ -33,6 +33,13 @@ DEFAULT_CONFIG = {
         "exposure_time": 5000.0,
         "gain_auto": True,
         "gain": 0.0,
+        # Automatismes IC4 : null = réglage de la caméra conservé
+        # (exposition auto plafonnée selon la fréquence, gain auto
+        # jusqu'au maximum).
+        "exposure_auto_max": None,
+        "gain_auto_max": None,
+        "auto_reference": None,
+        "auto_roi": None,
     },
     "detection": {
         "pixel_threshold": 25,

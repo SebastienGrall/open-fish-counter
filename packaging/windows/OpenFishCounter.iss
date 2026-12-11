@@ -1,35 +1,50 @@
+; Installateur Windows d'Open Fish Counter (Inno Setup 6 ou 7).
+; Construit par packaging\windows\build-installer.ps1, qui transmet
+; la version et l'organisme lus dans src\version.py.
+
 #define MyAppName "Open Fish Counter"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "Sebastien Grall"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.0.0"
+#endif
+#ifndef MyAppPublisher
+  #define MyAppPublisher "Seine-Normandie Migrateurs"
+#endif
 #define MyAppExeName "OpenFishCounter.exe"
 #define MyAppSourceDir "..\..\dist\OpenFishCounter"
 #define MyAppIcon "..\..\assets\icons\open-fish-counter.ico"
 
 [Setup]
+; Ne jamais changer AppId : il permet la mise à jour des installations existantes.
 AppId={{fca1cb84-ec76-5e0c-b73b-d370621b80b3}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppCopyright=© 2026 {#MyAppPublisher}
 DefaultDirName={autopf}\OpenFishCounter
 DefaultGroupName={#MyAppName}
 SetupIconFile={#MyAppIcon}
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName} {#MyAppVersion}
 DisableProgramGroupPage=yes
+LicenseFile=..\..\LICENSE
 OutputDir=output
-OutputBaseFilename=OpenFishCounter-Setup-{#MyAppVersion}-x64
-Compression=lzma2
+OutputBaseFilename=OpenFishCounter-{#MyAppVersion}-Setup
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
-UninstallDisplayName={#MyAppName} {#MyAppVersion}
 SetupLogging=yes
 CloseApplications=yes
 RestartApplications=no
-
+VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription=Installateur de {#MyAppName}
+VersionInfoProductName={#MyAppName}
+VersionInfoProductVersion={#MyAppVersion}
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -79,3 +94,4 @@ begin
     );
   end;
 end;
+

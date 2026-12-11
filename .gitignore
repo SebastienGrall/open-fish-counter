@@ -46,3 +46,5 @@ packaging/linux/output/
 *.backup
 
 mail.env
+# Métadonnées Windows générées à la construction
+packaging/windows/windows_version_info.txt

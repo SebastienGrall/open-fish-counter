@@ -5,30 +5,17 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from ui.main_window import MainWindow
-
-
-def get_resource_path(relative_path):
-    """
-    Retourne le chemin d'une ressource en développement
-    ou dans une application construite avec PyInstaller.
-    """
-    if getattr(
-        sys,
-        "frozen",
-        False,
-    ):
-        base_directory = Path(sys._MEIPASS)
-
-    else:
-        base_directory = Path(__file__).resolve().parent.parent
-
-    return base_directory / relative_path
+from utils.resources import resource_path
+from version import APP_NAME, APP_VERSION, ORGANIZATION_NAME
 
 
 def main():
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
+    app.setOrganizationName(ORGANIZATION_NAME)
 
-    app_icon_path = get_resource_path(Path("assets") / "icons" / "open-fish-counter-512.png")
+    app_icon_path = resource_path(Path("assets") / "icons" / "open-fish-counter-512.png")
 
     if app_icon_path.is_file():
         app.setWindowIcon(QIcon(str(app_icon_path)))
