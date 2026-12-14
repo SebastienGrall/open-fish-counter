@@ -117,29 +117,45 @@ La durée maximale d’un fichier vidéo est configurable. Lorsqu’un événeme
 Exemple :
 
 ```text
-Station_14-00-00-123_part001.mp4
-Station_14-00-00-123_part001.json
-Station_14-00-00-123_part002.mp4
-Station_14-00-00-123_part002.json
-Station_14-00-00-123_event.json
+Station_20261214_140000_part001.mp4
+Station_20261214_140000_part001.json
+Station_20261214_140000_part001.motion.json
+Station_20261214_140000_part002.mp4
+Station_20261214_140000_part002.json
+Station_20261214_140000_part002.motion.json
 ```
 
-Toutes les parties partagent un identifiant d’événement commun. Le manifeste `event.json` décrit l’événement complet et liste les vidéos dans l’ordre. Cette structure est prévue pour permettre leur regroupement dans un futur logiciel de dépouillement.
+Toutes les parties partagent un identifiant d’événement commun (`event_id`) et sont regroupées par Open Fish Reader.
 
 ### Métadonnées
 
-Pour chaque partie vidéo, un fichier JSON contient notamment :
+Pour chaque partie vidéo, un fichier JSON (`record_type` `video_part`, schéma 1) contient :
 
-- l’identifiant de l’événement ;
-- le numéro de la partie ;
-- le nombre total de parties ;
-- les dates de début et de fin ;
-- le nombre d’images ;
-- la fréquence d’enregistrement ;
-- la résolution ;
-- les indicateurs de continuité avec les parties précédente et suivante.
+- l’identifiant de l’événement, le nom de la station, le fichier vidéo et le numéro de la partie ;
+- les heures de début de l’événement, de détection, de début et de fin de la partie (ISO 8601 avec fuseau horaire) ;
+- le nombre d’images, la fréquence d’enregistrement et la résolution ;
+- la version d’Open Fish Counter (`software`) ;
+- les réglages de détection en vigueur (`detection_settings`) : mode, seuils, filtres, images consécutives, cellules actives et seuil de chaque cellule ;
+- les réglages de la caméra (`camera_settings`), avec l’exposition et le gain réellement appliqués par l’automatique sur une caméra IC4 ;
+- les modèles exécutés en direct (`live_models`, vide pour l’instant) ;
+- l’image de déclenchement (`trigger_frame_index`), la position de la partie dans l’événement (`first_event_frame_index`) et un résumé de la détection dans la partie (`detection_summary`).
 
-Un manifeste JSON global est également créé pour chaque événement.
+Ces champs s’ajoutent sans changer de schéma : un lecteur du schéma 1 les ignore.
+
+### Trace de détection
+
+Lorsque l’enregistrement automatique est actif, chaque partie est accompagnée d’un fichier `.motion.json` (`record_type` `motion_trace`) qui décrit la détection **image par image**, dans l’ordre exact des images du MP4 (`frame_index` 0 = première image de la partie, y compris le pré-buffer) :
+
+- l’heure réelle de capture ;
+- le mouvement maximal et les cellules déclenchées ;
+- le pourcentage en mouvement de chaque cellule active ;
+- l’image ignorée comme variation globale, le cas échéant ;
+- les zones en mouvement retenues par les filtres (`blobs`) : rectangle, surface et barycentre en pixels de la vidéo, les 50 plus grandes au maximum ;
+- les résultats des modèles exécutés en direct (`model_outputs`), le cas échéant.
+
+Elle permet d’afficher en surimpression, dans un logiciel de dépouillement, ce qui a déclenché l’enregistrement, et de proposer ces zones comme point de départ pour l’annotation.
+
+Un modèle (classifieur poisson / bullage par exemple) pourra être branché en direct : voir `src/analysis/live_model.py`.
 
 ### Banque d’images
 
@@ -370,7 +386,7 @@ Dossier racine/
         ├── videos/
         │   ├── evenement_part001.mp4
         │   ├── evenement_part001.json
-        │   └── evenement_event.json
+        │   └── evenement_part001.motion.json
         └── snapshots/
             └── evenement_max_motion.jpg
 ```

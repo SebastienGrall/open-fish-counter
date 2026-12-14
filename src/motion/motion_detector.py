@@ -432,6 +432,45 @@ class MotionDetector:
 
         return motion_levels
 
+    def extract_blobs(self, max_count=50):
+        """
+        Zones en mouvement de la dernière image traitée, après tous
+        les filtres : ce sont elles qui comptent pour le déclenchement.
+
+        Retourne (nombre total de zones, zones conservées). Chaque zone
+        est [x, y, largeur, hauteur, surface, cx, cy] en pixels de
+        l'image d'origine (cx, cy : barycentre). Seules les max_count
+        plus grandes sont gardées.
+        """
+        if self.last_mask is None or not cv2.countNonZero(self.last_mask):
+            return 0, []
+
+        label_count, _, stats, centroids = cv2.connectedComponentsWithStats(
+            self.last_mask,
+            connectivity=8,
+        )
+
+        if label_count <= 1:
+            return 0, []
+
+        labels = np.arange(1, label_count)
+        order = labels[np.argsort(-stats[1:, cv2.CC_STAT_AREA], kind="stable")]
+
+        blobs = [
+            [
+                int(stats[label, cv2.CC_STAT_LEFT]),
+                int(stats[label, cv2.CC_STAT_TOP]),
+                int(stats[label, cv2.CC_STAT_WIDTH]),
+                int(stats[label, cv2.CC_STAT_HEIGHT]),
+                int(stats[label, cv2.CC_STAT_AREA]),
+                round(float(centroids[label][0]), 1),
+                round(float(centroids[label][1]), 1),
+            ]
+            for label in order[: max(0, int(max_count))]
+        ]
+
+        return label_count - 1, blobs
+
     def reset(self):
         self.previous_frame = None
         self.background_subtractor = None

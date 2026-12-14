@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from analysis.live_model import run_live_models
 from camera.camera_manager import CameraManager
 from config.config_manager import ConfigManager
 from config.config_paths import (
@@ -518,6 +519,10 @@ class MainWindow(QMainWindow):
         # première ouverture.
         self.detection_panel = None
 
+        # Modèles exécutés en direct sur les images (analysis.live_model).
+        # Aucun pour l'instant ; leurs résultats iront dans la trace.
+        self.live_models = []
+
         self.build_menus()
 
         self.best_snapshot_frame = None
@@ -767,6 +772,15 @@ class MainWindow(QMainWindow):
 
         self.video_widget.set_motion_levels(motion_levels)
 
+        # Trace attachée à l'image avant le test de déclenchement :
+        # si l'événement démarre sur cette image, elle part avec elle.
+        self.frame_buffer.set_last_record(
+            self.build_frame_record(
+                frame,
+                motion_levels,
+            )
+        )
+
         event_data = self.update_event_indicator(motion_levels)
 
         if self.detection_panel is not None and self.detection_panel.isVisible():
@@ -793,7 +807,10 @@ class MainWindow(QMainWindow):
             and self.video_recorder.is_recording
             and not self.event_started_this_frame
         ):
-            self.video_recorder.write_frame(frame)
+            self.video_recorder.write_frame(
+                frame,
+                self.frame_buffer.get_last_record(),
+            )
 
         self.video_widget.set_frame(frame)
 
@@ -962,7 +979,93 @@ class MainWindow(QMainWindow):
             video_start_time=video_start_time,
             fps=estimated_fps,
             station_name=self.station_name,
+            pre_event_records=self.frame_buffer.get_records(),
+            event_context=self.build_event_context(),
         )
+
+    def build_frame_record(self, frame, motion_levels):
+        """
+        Trace de détection d'une image, écrite dans le JSON
+        motion_trace si l'image est enregistrée. None quand
+        l'enregistrement est arrêté (rien ne sera écrit).
+        """
+        if not self.recording_enabled or self.disk_recording_blocked:
+            return None
+
+        triggered_cells, max_motion = self.find_triggered_cells(motion_levels)
+        blob_count, blobs = self.motion_detector.extract_blobs()
+
+        capture_time = self.frame_buffer.get_last_capture_time()
+
+        record = {
+            "capture_time": (
+                capture_time.isoformat(timespec="milliseconds") if capture_time else None
+            ),
+            "max_motion_percent": round(max_motion, 2),
+            "triggered_cells": triggered_cells,
+            # Pourcentage en mouvement des cellules actives non nulles.
+            "cell_levels": {
+                str(cell_id): round(level, 1)
+                for cell_id, level in motion_levels.items()
+                if level >= 0.05 and self.video_widget.cells[cell_id]["enabled"]
+            },
+            "global_change_rejected": bool(self.motion_detector.last_frame_rejected),
+            "blob_count": blob_count,
+            "blobs": blobs,
+        }
+
+        if self.live_models:
+            run_live_models(self.live_models, frame, record, self.logger)
+
+        return record
+
+    def build_event_context(self):
+        """
+        Version du logiciel et réglages en vigueur au début de
+        l'événement, recopiés dans chaque JSON video_part.
+        """
+        camera = self.camera_manager
+        device = camera.ic4_device or {}
+        actual = camera.get_actual_settings()
+        cells = self.video_widget.cells
+
+        try:
+            measured = camera.get_image_values() or {}
+        except Exception:
+            measured = {}
+
+        return {
+            "software": {
+                "name": APP_NAME,
+                "version": APP_VERSION,
+            },
+            "detection_settings": {
+                **self.motion_detector.get_settings(),
+                "required_motion_frames": self.required_motion_frames,
+                "no_motion_delay": self.no_motion_delay,
+                "pre_event_seconds": self.pre_event_seconds,
+                "grid_rows": self.video_widget.grid_rows,
+                "grid_cols": self.video_widget.grid_cols,
+                "active_cells": sorted(
+                    cell_id for cell_id, cell in cells.items() if cell["enabled"]
+                ),
+                # Seuil de chaque cellule, dans l'ordre des numéros.
+                "cell_thresholds": [cells[cell_id]["threshold"] for cell_id in sorted(cells)],
+            },
+            "camera_settings": {
+                "backend": camera.camera_backend,
+                "model": device.get("model"),
+                "serial": device.get("serial") or camera.camera_serial,
+                "width": actual["width"],
+                "height": actual["height"],
+                "fps": actual["fps"],
+                **self.get_camera_image_settings(),
+                # Valeurs réellement appliquées par l'automatique.
+                "measured_exposure_time": measured.get("exposure_time"),
+                "measured_gain": measured.get("gain"),
+            },
+            "live_models": [model.describe() for model in self.live_models],
+        }
 
     def on_event_ended(self):
         self.logger.info("Fin d'événement")
@@ -1051,7 +1154,8 @@ class MainWindow(QMainWindow):
 
         self.save_grid_config()
 
-    def update_event_indicator(self, motion_levels):
+    def find_triggered_cells(self, motion_levels):
+        """Cellules actives au-dessus de leur seuil, et mouvement maximal."""
         triggered_cells = []
         max_motion = 0.0
 
@@ -1068,6 +1172,11 @@ class MainWindow(QMainWindow):
 
             if motion_percentage >= cell["threshold"]:
                 triggered_cells.append(cell_id)
+
+        return triggered_cells, max_motion
+
+    def update_event_indicator(self, motion_levels):
+        triggered_cells, max_motion = self.find_triggered_cells(motion_levels)
 
         triggered_count = len(triggered_cells)
         current_time = time.monotonic()

@@ -16,12 +16,15 @@ class FrameBuffer:
         monotonic_time = time.monotonic()
         capture_time = datetime.now().astimezone()
 
+        # Le dernier élément est la trace de détection de l'image,
+        # ajoutée après son analyse (set_last_record).
         self.frames.append(
-            (
+            [
                 monotonic_time,
                 capture_time,
                 frame.copy(),
-            )
+                None,
+            ]
         )
 
         self._remove_old_frames(monotonic_time)
@@ -38,7 +41,26 @@ class FrameBuffer:
 
         Cette méthode reste compatible avec VideoRecorder.start().
         """
-        return [frame.copy() for _, _, frame in self.frames]
+        return [entry[2].copy() for entry in self.frames]
+
+    def set_last_record(self, record):
+        """
+        Associe à la dernière image ajoutée sa trace de détection.
+        Elle suit l'image jusque dans la vidéo si un événement
+        démarre (calage image par image).
+        """
+        if self.frames:
+            self.frames[-1][3] = record
+
+    def get_last_record(self):
+        if not self.frames:
+            return None
+
+        return self.frames[-1][3]
+
+    def get_records(self):
+        """Traces de détection, dans le même ordre que get_frames()."""
+        return [entry[3] for entry in self.frames]
 
     def get_entries(self):
         """
@@ -48,17 +70,20 @@ class FrameBuffer:
         - monotonic_time
         - capture_time
         - frame
+        - record (trace de détection, ou None)
         """
         return [
             {
                 "monotonic_time": monotonic_time,
                 "capture_time": capture_time,
                 "frame": frame.copy(),
+                "record": record,
             }
             for (
                 monotonic_time,
                 capture_time,
                 frame,
+                record,
             ) in self.frames
         ]
 

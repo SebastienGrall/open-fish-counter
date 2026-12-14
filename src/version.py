@@ -6,7 +6,7 @@ l'application : garder des chaînes littérales.
 """
 
 APP_NAME = "Open Fish Counter"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 
 APP_DESCRIPTION = "Détection de mouvement et enregistrement vidéo des passages piscicoles"
 

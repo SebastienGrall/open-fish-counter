@@ -14,8 +14,11 @@ Application PySide6 + OpenCV, code à plat dans `src/` (lancé par `src/main.py`
   capacités lues sur la caméra, `None` = laisser le réglage de la caméra).
 - `motion/motion_detector.py` : détection par différence d'images sur une grille
   de cellules actives, modes de détection et filtres anti-bruit.
-- `recording/` : tampon pré-événement et `video_recorder.py`, qui écrit les MP4
-  et les JSON `video_part` lus par le Reader.
+- `recording/` : tampon pré-événement (chaque image y garde sa trace de
+  détection) et `video_recorder.py`, qui écrit les MP4, les JSON `video_part`
+  lus par le Reader et les traces `.motion.json` calées image par image.
+- `analysis/live_model.py` : point d'accroche pour un modèle exécuté en
+  direct (aucun branché pour l'instant, `MainWindow.live_models`).
 - `ui/` : fenêtre principale, Paramètres (onglets), « Réglages en direct »
   (`detection_panel.py`, onglets Image caméra / Détection, sans arrêter la
   capture), « À propos ».

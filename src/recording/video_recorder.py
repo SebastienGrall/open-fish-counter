@@ -48,8 +48,19 @@ def make_safe_filename(value):
     return safe_value or "Station"
 
 
+# Colonnes des zones en mouvement de la trace (MotionDetector.extract_blobs).
+MOTION_BLOB_FIELDS = ("x", "y", "width", "height", "area", "cx", "cy")
+
+
 class VideoRecorder:
+    # Version du JSON video_part. Les champs ajoutés depuis (paramètres
+    # de détection, trace...) sont facultatifs : un lecteur du schéma 1
+    # les ignore, la version ne change donc pas.
     METADATA_SCHEMA_VERSION = 1
+
+    # Version du JSON motion_trace (record_type distinct, ignoré par
+    # les lecteurs qui ne le connaissent pas).
+    MOTION_TRACE_SCHEMA_VERSION = 1
 
     def __init__(
         self,
@@ -87,6 +98,13 @@ class VideoRecorder:
         self.event_max_video_duration_seconds = None
         self.event_max_frames_per_part = None
 
+        # Contexte de l'événement (version, réglages) recopié dans
+        # chaque JSON video_part, et trace de détection par image.
+        self.event_context = None
+        self.event_trigger_frame_index = None
+        self.part_first_event_frame_index = 0
+        self.part_records = []
+
     @property
     def is_recording(self):
         return self.writer is not None
@@ -104,7 +122,20 @@ class VideoRecorder:
         video_start_time=None,
         fps=None,
         station_name="Station",
+        pre_event_records=None,
+        event_context=None,
     ):
+        """
+        Démarre un événement avec les images du pré-buffer.
+
+        pre_event_records : trace de détection de chaque image du
+        pré-buffer (même ordre, None si inconnue). La dernière image
+        est celle qui a déclenché l'événement.
+
+        event_context : informations recopiées dans chaque JSON
+        video_part (version du logiciel, réglages de détection et de
+        la caméra, modèles en direct).
+        """
         if self.is_recording:
             return False
 
@@ -159,6 +190,9 @@ class VideoRecorder:
         self.event_total_frame_count = 0
         self.part_number = 0
 
+        self.event_context = dict(event_context or {})
+        self.event_trigger_frame_index = len(pre_event_frames) - 1
+
         if not self._open_next_part():
             self._reset_event_state()
             return False
@@ -173,14 +207,22 @@ class VideoRecorder:
             self.event_max_video_duration_seconds,
         )
 
-        for frame in pre_event_frames:
-            if not self.write_frame(frame):
+        records = list(pre_event_records or [])
+        records += [None] * (len(pre_event_frames) - len(records))
+
+        for frame, record in zip(pre_event_frames, records, strict=False):
+            if not self.write_frame(frame, record):
                 self.stop()
                 return False
 
         return True
 
-    def write_frame(self, frame):
+    def write_frame(self, frame, record=None):
+        """
+        Ajoute une image à la partie courante. record est sa trace de
+        détection (dictionnaire), écrite dans le JSON motion_trace à
+        la position exacte de l'image dans la vidéo.
+        """
         if not self.is_recording:
             return False
 
@@ -197,6 +239,7 @@ class VideoRecorder:
             )
 
         self.writer.write(frame)
+        self.part_records.append(record)
         self.frame_count += 1
         self.event_total_frame_count += 1
 
@@ -226,6 +269,8 @@ class VideoRecorder:
     def _open_next_part(self):
         self.part_number += 1
         self.frame_count = 0
+        self.part_records = []
+        self.part_first_event_frame_index = self.event_total_frame_count
 
         self.part_start_time = self.video_start_time + timedelta(
             seconds=(self.event_total_frame_count / self.fps)
@@ -286,9 +331,17 @@ class VideoRecorder:
         part_number = self.part_number
         part_frame_count = self.frame_count
         part_start_time = self.part_start_time
+        part_records = self.part_records
 
         self.writer.release()
         self.writer = None
+
+        # La trace est écrite avant le JSON video_part, qui la référence.
+        trace_path = self._write_motion_trace(
+            output_path=output_path,
+            part_number=part_number,
+            records=part_records,
+        )
 
         self._write_part_metadata(
             output_path=output_path,
@@ -296,6 +349,8 @@ class VideoRecorder:
             part_start_time=part_start_time,
             part_end_time=part_end_time,
             frame_count=part_frame_count,
+            records=part_records,
+            trace_path=trace_path,
         )
 
         self.logger.info(
@@ -309,6 +364,99 @@ class VideoRecorder:
         self.output_path = None
         self.frame_count = 0
         self.part_start_time = None
+        self.part_records = []
+
+    def _part_trigger_frame_index(self):
+        """Index, dans la partie, de l'image de déclenchement (ou None)."""
+        if self.event_trigger_frame_index is None:
+            return None
+
+        index = self.event_trigger_frame_index - self.part_first_event_frame_index
+
+        if 0 <= index < self.frame_count:
+            return index
+
+        return None
+
+    @staticmethod
+    def _detection_summary(records):
+        """Résumé de la détection sur les images d'une partie."""
+        known = [record for record in records if record]
+
+        if not known:
+            return None
+
+        triggered_cells = sorted(
+            {cell for record in known for cell in record.get("triggered_cells", [])}
+        )
+
+        return {
+            "frames_with_trace": len(known),
+            "frames_with_triggered_cells": sum(
+                1 for record in known if record.get("triggered_cells")
+            ),
+            "max_motion_percent": max(
+                float(record.get("max_motion_percent", 0.0)) for record in known
+            ),
+            "triggered_cells": triggered_cells,
+        }
+
+    def _write_motion_trace(self, output_path, part_number, records):
+        """
+        Écrit la trace de détection image par image de la partie :
+        <nom de la vidéo>.motion.json. frame_index est la position de
+        l'image dans le MP4 (0 = première image). Rien n'est écrit si
+        aucune image n'a de trace.
+        """
+        if not any(records):
+            return None
+
+        frame_width, frame_height = self.frame_size
+        frames = []
+
+        for frame_index, record in enumerate(records):
+            entry = {
+                "frame_index": frame_index,
+                "event_frame_index": self.part_first_event_frame_index + frame_index,
+            }
+
+            if record:
+                entry.update(record)
+
+            frames.append(entry)
+
+        header = {
+            "schema_version": self.MOTION_TRACE_SCHEMA_VERSION,
+            "record_type": "motion_trace",
+            "event_id": self.event_id,
+            "station_name": self.station_name,
+            "video_file": output_path.name,
+            "part_number": part_number,
+            "recording_fps": round(self.fps, 3),
+            "frame_width": frame_width,
+            "frame_height": frame_height,
+            "frame_count": len(records),
+            "trigger_frame_index": self._part_trigger_frame_index(),
+            "blob_fields": list(MOTION_BLOB_FIELDS),
+        }
+
+        trace_path = output_path.with_suffix(".motion.json")
+
+        try:
+            self._write_text_atomic(
+                trace_path,
+                format_motion_trace(header, frames),
+            )
+
+        except OSError as error:
+            self.logger.error(
+                "Impossible d'écrire la trace de détection %s : %s",
+                trace_path,
+                error,
+            )
+            return None
+
+        return trace_path
 
     def _write_part_metadata(
         self,
@@ -317,6 +465,8 @@ class VideoRecorder:
         part_start_time,
         part_end_time,
         frame_count,
+        records=(),
+        trace_path=None,
     ):
         frame_width, frame_height = self.frame_size
 
@@ -335,6 +485,12 @@ class VideoRecorder:
             "recording_fps": round(self.fps, 3),
             "frame_width": frame_width,
             "frame_height": frame_height,
+            # Champs facultatifs ajoutés sans changer de schéma.
+            "first_event_frame_index": self.part_first_event_frame_index,
+            "trigger_frame_index": self._part_trigger_frame_index(),
+            "detection_summary": self._detection_summary(records),
+            "motion_trace_file": trace_path.name if trace_path else None,
+            **(self.event_context or {}),
         }
 
         self._write_json_atomic(
@@ -342,20 +498,28 @@ class VideoRecorder:
             metadata,
         )
 
+    @classmethod
+    def _write_json_atomic(cls, output_path, data):
+        cls._write_text_atomic(
+            output_path,
+            json.dumps(
+                data,
+                indent=4,
+                ensure_ascii=False,
+            ),
+        )
+
     @staticmethod
-    def _write_json_atomic(output_path, data):
-        temporary_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    def _write_text_atomic(output_path, text):
+        # Écriture dans un fichier temporaire puis remplacement : un
+        # lecteur ne voit jamais de fichier à moitié écrit.
+        temporary_path = output_path.with_name(output_path.name + ".tmp")
 
         with temporary_path.open(
             "w",
             encoding="utf-8",
         ) as output_file:
-            json.dump(
-                data,
-                output_file,
-                indent=4,
-                ensure_ascii=False,
-            )
+            output_file.write(text)
 
         temporary_path.replace(output_path)
 
@@ -383,3 +547,31 @@ class VideoRecorder:
         self.event_total_frame_count = 0
         self.event_max_video_duration_seconds = None
         self.event_max_frames_per_part = None
+        self.event_context = None
+        self.event_trigger_frame_index = None
+        self.part_first_event_frame_index = 0
+        self.part_records = []
+
+
+def format_motion_trace(header, frames):
+    """
+    JSON de la trace : en-tête indenté, puis une ligne compacte par
+    image (lisible à l'œil, et bien moins volumineux qu'un JSON
+    entièrement indenté).
+    """
+    lines = ["{"]
+
+    for key, value in header.items():
+        lines.append(f"    {json.dumps(key)}: {json.dumps(value, ensure_ascii=False)},")
+
+    frame_lines = [
+        "        " + json.dumps(frame, ensure_ascii=False, separators=(",", ":"))
+        for frame in frames
+    ]
+
+    lines.append('    "frames": [')
+    lines.append(",\n".join(frame_lines))
+    lines.append("    ]")
+    lines.append("}")
+
+    return "\n".join(lines) + "\n"
