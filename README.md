@@ -386,7 +386,7 @@ Dossier racine/
 
 ## Licence
 
-Copyright © Sébastien Grall.
+© 2026 Seine-Normandie Migrateurs.
 
 Le code propre à Open Fish Counter est distribué sous la licence **PolyForm Noncommercial 1.0.0**.
 
