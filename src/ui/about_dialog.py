@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ui.theme import TEXT_MUTED
 from utils.resources import resource_path
 from version import (
     APP_DESCRIPTION,
@@ -177,7 +178,7 @@ class AboutDialog(QDialog):
 
         version_label = QLabel(f"Version {APP_VERSION}")
         version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        version_label.setStyleSheet("color: palette(mid);")
+        version_label.setStyleSheet(f"color: {TEXT_MUTED};")
 
         credits = QLabel(
             f"<b>{APP_DESCRIPTION}</b>"

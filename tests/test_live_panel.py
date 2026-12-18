@@ -11,7 +11,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtWidgets import QApplication
 from test_camera_image_controls import CAPABILITIES
 
@@ -199,3 +199,91 @@ def test_image_tab_live_update(app):
     assert panel.saturation_gauge.value == 0
     assert "hors des cellules actives" in panel.image_advice_label.text()
     panel.hide()
+
+
+def test_ctrl_click_builds_a_multiple_selection(app):
+    window, panel = make_panel()
+    panel.open_panel("detection")
+    cells = window.video_widget.cells
+
+    panel.on_preview_clicked(0.1, 0.1)
+    assert panel.selected_cells == [0]
+    assert window.current_cell == 0
+
+    panel.on_preview_clicked(0.9, 0.9, True)
+    assert panel.selected_cells == [0, 3]
+    assert window.current_cell == 3
+    assert "2 cellules" in panel.selected_cell_label.text()
+
+    # Un seuil modifié s'applique à toute la sélection.
+    panel.cell_threshold_spinbox.setValue(7)
+    assert [cells[i]["threshold"] for i in range(4)] == [7, 2, 2, 7]
+    assert panel.dirty
+
+    # Activation mélangée : case à état mixte, un clic aligne tout.
+    cells[3]["enabled"] = False
+    panel.refresh_cell_controls()
+    assert panel.cell_enabled_checkbox.checkState() == Qt.CheckState.PartiallyChecked
+    panel.cell_enabled_checkbox.click()
+    assert cells[0]["enabled"] and cells[3]["enabled"]
+    assert not panel.cell_enabled_checkbox.isTristate()
+
+    # Ctrl+clic sur une cellule sélectionnée : la retire.
+    panel.on_preview_clicked(0.9, 0.9, True)
+    assert panel.selected_cells == [0]
+
+    # Clic simple : remplace la sélection.
+    panel.on_preview_clicked(0.9, 0.1)
+    assert panel.selected_cells == [1]
+
+    panel.clear_selection()
+    assert panel.selected_cells == []
+    assert not panel.clear_selection_button.isEnabled()
+
+    # Une cellule choisie dans la fenêtre principale devient la sélection.
+    window.on_cell_selected(2)
+    panel.refresh_cell_controls()
+    assert panel.selected_cells == [2]
+
+
+def test_gauges_follow_the_selection(app):
+    window, panel = make_panel()
+    panel.open_panel("detection")
+    detector = window.motion_detector
+    detector.collect_stats = True
+
+    still = np.zeros((100, 120, 3), dtype=np.uint8)
+    moved = still.copy()
+    moved[70:90, 80:110] = 255  # objet dans la cellule 3 (bas droite)
+
+    detector.process_frame(still)
+    levels = detector.process_frame(moved)
+
+    def live():
+        panel.update_live(moved, levels)
+
+    live()
+    assert panel.cell_gauge.note == "cellule 3"
+    assert panel.area_gauge.value > 0
+    assert "toutes les cellules" in panel.gauges_group.title()
+
+    # Sélection sans mouvement : indicateurs à zéro.
+    panel.select_cell(0)
+    live()
+    assert panel.cell_gauge.value == 0
+    assert panel.area_gauge.value == 0
+    assert "dans la sélection : 0 sur 0" in panel.objects_label.text()
+    assert "sélection : 0.0 %" in panel.global_gauge.note
+    # La jauge globale reste sur l'image entière.
+    assert panel.global_gauge.value > 0
+
+    # Ajout de la cellule 3 : l'objet revient.
+    panel.select_cell(3, toggle=True)
+    live()
+    assert panel.cell_gauge.note == "cellule 3"
+    assert panel.area_gauge.value == detector.last_stats["largest_area"]
+    assert "2 cellules" in panel.gauges_group.title()
+
+    # L'aperçu se construit avec une sélection.
+    panel._refresh_preview()
+    assert not panel.preview_label.pixmap().isNull()

@@ -74,7 +74,7 @@ Ces réglages se font **en direct**, sans interrompre l'acquisition, dans *Param
 
 - l'historique des dernières secondes : mouvement maximal, seuil de cellule, déclenchements et événements ;
 - des jauges avec le seuil actuel : cellule la plus active, mouvement global, surface et compacité du plus grand objet ;
-- le masque de détection, distinguant les zones conservées de celles éliminées par les filtres ; un clic sur une cellule du masque la sélectionne pour l'activer, la désactiver ou régler son seuil.
+- le masque de détection, distinguant les zones conservées de celles éliminées par les filtres ; un clic sur une cellule du masque la sélectionne pour l'activer, la désactiver ou régler son seuil, et `Ctrl+clic` ajoute ou retire des cellules. Avec une sélection, l'aperçu ne montre que les mouvements de ces cellules, les indicateurs (cellule la plus active, plus grand objet, compacité, historique) se limitent à elles, et les réglages de cellule s'appliquent à toute la sélection. Le bouton *Toute l'image* revient à l'ensemble des cellules actives. Le mouvement global reste mesuré sur toute l'image, car c'est sur elle que porte le filtre de variation globale.
 
 La même fenêtre règle aussi les images de confirmation, le délai de fin d'événement, le pré-buffer et le seuil de toutes les cellules actives en une fois.
 
@@ -176,6 +176,7 @@ Un modèle (classifieur poisson / bullage par exemple) pourra être branché en 
 ### Configuration et journalisation
 
 - menu *Paramètres* : réglage de l'image et de la détection en direct, station et enregistrement, caméra ;
+- thème clair ou sombre dans *Paramètres › Apparence* : *Système* suit le réglage clair / sombre de Windows ou de Debian, *Clair* et *Sombre* l'imposent ; le choix est enregistré dans la configuration (section `interface`) ;
 - paramètres de la station, de l'enregistrement et de la caméra regroupés par onglets, avec défilement pour les petits écrans ;
 - sauvegarde de la configuration dans le dossier utilisateur ;
 - migration d’une ancienne configuration du projet ;

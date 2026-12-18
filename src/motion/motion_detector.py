@@ -69,6 +69,12 @@ class MotionDetector:
         self.collect_stats = False
         self.last_stats = empty_stats()
 
+        # Objets candidats de la dernière image (seulement si
+        # collect_stats) : étiquettes, statistiques OpenCV et objets
+        # conservés par les filtres. Permet de limiter les
+        # indicateurs à une partie de l'image.
+        self.last_blobs = None
+
         self.previous_frame = None
         self.background_subtractor = None
 
@@ -184,6 +190,7 @@ class MotionDetector:
         if movement_mask is None:
             self.last_mask = None
             self.last_raw_mask = None
+            self.last_blobs = None
             self.last_stats = stats
             return {}
 
@@ -204,6 +211,7 @@ class MotionDetector:
                 movement_mask[:] = 0
 
         self.last_raw_mask = movement_mask if self.collect_stats else None
+        self.last_blobs = None
 
         if self.min_blob_area > 0 or self.min_blob_solidity > 0 or self.collect_stats:
             movement_mask = self._filter_blobs(
@@ -359,6 +367,12 @@ class MotionDetector:
             frame_stats["largest_solidity"] = float(solidities[largest])
             frame_stats["largest_kept"] = bool(keep[largest])
 
+            self.last_blobs = {
+                "labels": labels,
+                "stats": stats,
+                "keep": keep.copy(),
+            }
+
         if keep[1:].all():
             return movement_mask
 
@@ -367,6 +381,53 @@ class MotionDetector:
             255,
             0,
         ).astype(np.uint8)
+
+    def blob_stats_in_region(self, region_mask):
+        """
+        Statistiques des objets candidats qui touchent region_mask
+        (booléen, taille de l'image), pour la dernière image : mêmes
+        clés que empty_stats() pour les objets. None si les objets ne
+        sont pas disponibles (collect_stats désactivé).
+        """
+        if self.last_blobs is None:
+            if self.last_raw_mask is None:
+                return None
+
+            # Aucun objet candidat sur l'image.
+            return {
+                "blob_count": 0,
+                "kept_count": 0,
+                "largest_area": 0,
+                "largest_solidity": 0.0,
+                "largest_kept": False,
+            }
+
+        labels = self.last_blobs["labels"]
+        stats = self.last_blobs["stats"]
+        keep = self.last_blobs["keep"]
+
+        touched = np.unique(labels[region_mask])
+        touched = touched[touched > 0]
+
+        if touched.size == 0:
+            return {
+                "blob_count": 0,
+                "kept_count": 0,
+                "largest_area": 0,
+                "largest_solidity": 0.0,
+                "largest_kept": False,
+            }
+
+        areas = stats[touched, cv2.CC_STAT_AREA]
+        largest = int(touched[int(np.argmax(areas))])
+
+        return {
+            "blob_count": int(touched.size),
+            "kept_count": int(keep[touched].sum()),
+            "largest_area": int(stats[largest, cv2.CC_STAT_AREA]),
+            "largest_solidity": float(self._blob_solidity(labels, stats, largest)),
+            "largest_kept": bool(keep[largest]),
+        }
 
     @staticmethod
     def _blob_solidity(labels, stats, label):
@@ -476,6 +537,7 @@ class MotionDetector:
         self.background_subtractor = None
         self.last_mask = None
         self.last_raw_mask = None
+        self.last_blobs = None
         self.last_frame_rejected = False
         self.last_stats = empty_stats()
         self.processed_frames = 0

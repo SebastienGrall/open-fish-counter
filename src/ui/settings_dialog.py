@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import TEXT_MUTED
+
 
 class SettingsDialog(QDialog):
     def __init__(
@@ -251,7 +253,7 @@ class SettingsDialog(QDialog):
             "Paramètres › Réglage de l'image (en direct)."
         )
         image_hint.setWordWrap(True)
-        image_hint.setStyleSheet("color: gray;")
+        image_hint.setStyleSheet(f"color: {TEXT_MUTED};")
         camera_page_layout.addWidget(image_hint)
 
         camera_page_layout.addStretch()

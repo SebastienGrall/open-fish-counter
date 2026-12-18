@@ -66,6 +66,10 @@ DEFAULT_CONFIG = {
         "cols": 8,
     },
     "cells": {},
+    "interface": {
+        # Thème : "system" (suit le système), "light" ou "dark".
+        "theme": "system",
+    },
 }
 
 

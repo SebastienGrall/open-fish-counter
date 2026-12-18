@@ -1,12 +1,14 @@
 import gc
 import shutil
 import time
+from copy import deepcopy
 from pathlib import Path
 
 import cv2
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -35,6 +37,15 @@ from recording.video_recorder import VideoRecorder
 from ui.about_dialog import AboutDialog
 from ui.detection_panel import DetectionPanel
 from ui.settings_dialog import SettingsDialog
+from ui.theme import (
+    STATUS_ERROR,
+    STATUS_OK,
+    STATUS_WARNING,
+    TEXT_MUTED,
+    THEMES,
+    ThemeManager,
+    normalize_theme,
+)
 from ui.video_widget import VideoWidget
 from utils.path_utils import (
     prepare_recordings_directory,
@@ -68,6 +79,11 @@ class MainWindow(QMainWindow):
 
         if config_initialization_status == "new":
             self.config_manager.save(app_config)
+
+        # Thème appliqué avant la construction de l'interface.
+        self.theme = normalize_theme(app_config.get("interface", {}).get("theme"))
+        self.theme_manager = ThemeManager(QApplication.instance())
+        self.theme_manager.apply(self.theme)
 
         camera_config = app_config["camera"]
         detection_config = app_config["detection"]
@@ -467,7 +483,7 @@ class MainWindow(QMainWindow):
 
         self.max_motion_label = QLabel("Mouvement maximal : 0.0 %")
 
-        self.event_status_label.setStyleSheet("font-weight: bold; color: green;")
+        self.event_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_OK};")
 
         # Contrôles de l'enregistrement.
         self.recording_status_label = QLabel("Enregistrement automatique : ACTIVÉ")
@@ -476,13 +492,13 @@ class MainWindow(QMainWindow):
 
         self.disk_status_label.setWordWrap(True)
 
-        self.disk_status_label.setStyleSheet("font-weight: bold; color: gray;")
+        self.disk_status_label.setStyleSheet(f"font-weight: bold; color: {TEXT_MUTED};")
 
         self.disk_status_label.setToolTip(
             "Occupation du disque contenant le dossier d'enregistrement."
         )
 
-        self.recording_status_label.setStyleSheet("font-weight: bold; color: green;")
+        self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_OK};")
 
         self.start_recording_button = QPushButton("Activer l'enregistrement")
 
@@ -642,6 +658,22 @@ class MainWindow(QMainWindow):
         )
         self.detection_settings_action.triggered.connect(lambda: self.open_live_panel("detection"))
 
+        # Apparence : Système / Clair / Sombre, comme Open Fish Reader.
+        self.theme_actions = {}
+        theme_group = QActionGroup(self)
+        theme_group.setExclusive(True)
+
+        for theme_id, label in THEMES:
+            action = QAction(label, self, checkable=True)
+            action.setChecked(theme_id == self.theme)
+            action.triggered.connect(lambda checked=False, value=theme_id: self.set_theme(value))
+            theme_group.addAction(action)
+            self.theme_actions[theme_id] = action
+
+        self.theme_actions["system"].setToolTip(
+            "Suit le réglage clair / sombre de Windows ou de Debian."
+        )
+
         about_action = QAction("À propos", self)
         about_action.triggered.connect(self.show_about)
 
@@ -653,9 +685,33 @@ class MainWindow(QMainWindow):
         settings_menu.addSeparator()
         settings_menu.addAction(self.station_settings_action)
         settings_menu.addAction(self.camera_settings_action)
+        settings_menu.addSeparator()
+
+        appearance_menu = settings_menu.addMenu("Apparence")
+
+        for action in self.theme_actions.values():
+            appearance_menu.addAction(action)
 
         help_menu = menu_bar.addMenu("&Aide")
         help_menu.addAction(about_action)
+
+    def set_theme(self, theme):
+        """
+        Applique un thème et l'enregistre. Seule la section interface
+        de la configuration enregistrée change : des réglages en cours
+        non enregistrés (fenêtre de réglage) ne sont pas sauvegardés.
+        """
+        self.theme = normalize_theme(theme)
+        self.theme_manager.apply(self.theme)
+
+        for theme_id, action in self.theme_actions.items():
+            action.setChecked(theme_id == self.theme)
+
+        config = deepcopy(self.config_manager.config)
+        config["interface"] = {"theme": self.theme}
+        self.config_manager.save(config)
+
+        self.logger.info("Thème de l'interface : %s", self.theme)
 
     def show_about(self):
         camera = self.camera_manager
@@ -1128,6 +1184,9 @@ class MainWindow(QMainWindow):
                 "cols": (self.video_widget.grid_cols),
             },
             "cells": self.video_widget.cells,
+            "interface": {
+                "theme": self.theme,
+            },
         }
 
         self.config_manager.save(config)
@@ -1208,17 +1267,17 @@ class MainWindow(QMainWindow):
         if self.event_active:
             self.event_status_label.setText("État : MOUVEMENT DÉTECTÉ")
 
-            self.event_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.event_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
         elif triggered_count > 0:
             self.event_status_label.setText("État : confirmation en cours…")
 
-            self.event_status_label.setStyleSheet("font-weight: bold; color: orange;")
+            self.event_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_WARNING};")
 
         else:
             self.event_status_label.setText("État : aucun mouvement")
 
-            self.event_status_label.setStyleSheet("font-weight: bold; color: green;")
+            self.event_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_OK};")
 
         self.triggered_cells_label.setText(f"Cellules déclenchées : {triggered_count}")
 
@@ -1604,7 +1663,7 @@ class MainWindow(QMainWindow):
 
             self.recording_status_label.setText("Enregistrement automatique : DOSSIER INDISPONIBLE")
 
-            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             self.start_recording_button.setEnabled(True)
 
@@ -1793,7 +1852,7 @@ class MainWindow(QMainWindow):
         except OSError as error:
             self.disk_status_label.setText("Disque : état indisponible")
 
-            self.disk_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.disk_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             if self.last_disk_status != "error":
                 self.logger.error(
@@ -1823,7 +1882,7 @@ class MainWindow(QMainWindow):
         if used_percent >= self.disk_stop_percent:
             disk_status = "critical"
 
-            self.disk_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.disk_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             if self.last_disk_status != disk_status:
                 self.logger.error(
@@ -1843,7 +1902,7 @@ class MainWindow(QMainWindow):
         elif used_percent >= self.disk_warning_percent:
             disk_status = "warning"
 
-            self.disk_status_label.setStyleSheet("font-weight: bold; color: orange;")
+            self.disk_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_WARNING};")
 
             if self.last_disk_status != disk_status:
                 self.logger.warning(
@@ -1861,7 +1920,7 @@ class MainWindow(QMainWindow):
         else:
             disk_status = "normal"
 
-            self.disk_status_label.setStyleSheet("font-weight: bold; color: green;")
+            self.disk_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_OK};")
 
             if self.last_disk_status in (
                 "warning",
@@ -1920,7 +1979,7 @@ class MainWindow(QMainWindow):
 
             self.recording_status_label.setText("Enregistrement automatique : BLOQUÉ PAR LE DISQUE")
 
-            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             self.start_recording_button.setEnabled(False)
 
@@ -1948,7 +2007,7 @@ class MainWindow(QMainWindow):
         if self.disk_recording_blocked:
             self.recording_status_label.setText("Enregistrement automatique : BLOQUÉ PAR LE DISQUE")
 
-            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             self.start_recording_button.setEnabled(False)
 
@@ -1957,7 +2016,7 @@ class MainWindow(QMainWindow):
         elif self.recording_enabled:
             self.recording_status_label.setText("Enregistrement automatique : ACTIVÉ")
 
-            self.recording_status_label.setStyleSheet("font-weight: bold; color: green;")
+            self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_OK};")
 
             self.start_recording_button.setEnabled(False)
 
@@ -1966,7 +2025,7 @@ class MainWindow(QMainWindow):
         else:
             self.recording_status_label.setText("Enregistrement automatique : ARRÊTÉ")
 
-            self.recording_status_label.setStyleSheet("font-weight: bold; color: red;")
+            self.recording_status_label.setStyleSheet(f"font-weight: bold; color: {STATUS_ERROR};")
 
             self.start_recording_button.setEnabled(True)
 
@@ -1976,7 +2035,7 @@ class MainWindow(QMainWindow):
         if not self.camera_manager.is_open:
             self.camera_settings_status_label.setText("Caméra déconnectée")
 
-            self.camera_settings_status_label.setStyleSheet("color: #c62828;")
+            self.camera_settings_status_label.setStyleSheet(f"color: {STATUS_ERROR};")
 
             return
 
@@ -2003,7 +2062,7 @@ class MainWindow(QMainWindow):
                 "Caméra ouverte\nRésolution réelle en attente..."
             )
 
-            self.camera_settings_status_label.setStyleSheet("color: #616161;")
+            self.camera_settings_status_label.setStyleSheet(f"color: {TEXT_MUTED};")
 
             return
 
@@ -2017,14 +2076,14 @@ class MainWindow(QMainWindow):
         )
 
         if resolution_matches and fps_matches:
-            self.camera_settings_status_label.setStyleSheet("color: #2e7d32;")
+            self.camera_settings_status_label.setStyleSheet(f"color: {STATUS_OK};")
 
             self.camera_settings_status_label.setToolTip(
                 "Les paramètres demandés ont été appliqués."
             )
 
         else:
-            self.camera_settings_status_label.setStyleSheet("color: #ef6c00;")
+            self.camera_settings_status_label.setStyleSheet(f"color: {STATUS_WARNING};")
 
             self.camera_settings_status_label.setToolTip(
                 "La caméra ou son pilote a ajusté au moins un des paramètres demandés."

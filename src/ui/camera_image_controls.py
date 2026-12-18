@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.theme import STATUS_WARNING, TEXT_MUTED
+
 AUTO_SETTING_KEYS = (
     "exposure_auto_max",
     "gain_auto_max",
@@ -75,12 +77,12 @@ class CameraImageControls(QWidget):
 
         self.unavailable_label = QLabel()
         self.unavailable_label.setWordWrap(True)
-        self.unavailable_label.setStyleSheet("color: #b06000; font-weight: bold;")
+        self.unavailable_label.setStyleSheet(f"color: {STATUS_WARNING}; font-weight: bold;")
         layout.addWidget(self.unavailable_label)
 
         self.capabilities_label = QLabel()
         self.capabilities_label.setWordWrap(True)
-        self.capabilities_label.setStyleSheet("color: gray;")
+        self.capabilities_label.setStyleSheet(f"color: {TEXT_MUTED};")
         layout.addWidget(self.capabilities_label)
 
         layout.addWidget(self._build_exposure_group())
@@ -206,7 +208,7 @@ class CameraImageControls(QWidget):
 
         self.gain_info_label = QLabel()
         self.gain_info_label.setWordWrap(True)
-        self.gain_info_label.setStyleSheet("color: gray;")
+        self.gain_info_label.setStyleSheet(f"color: {TEXT_MUTED};")
         form.addRow(self.gain_info_label)
 
         return group
@@ -221,7 +223,7 @@ class CameraImageControls(QWidget):
             "mesurer. L'image filmée et enregistrée reste entière."
         )
         explanation.setWordWrap(True)
-        explanation.setStyleSheet("color: gray;")
+        explanation.setStyleSheet(f"color: {TEXT_MUTED};")
         form.addRow(explanation)
 
         self.auto_reference_spinbox = QSpinBox()
@@ -249,7 +251,7 @@ class CameraImageControls(QWidget):
             "Exposition et gain sont en manuel : ces réglages sont sans effet."
         )
         self.auto_disabled_label.setWordWrap(True)
-        self.auto_disabled_label.setStyleSheet("color: gray; font-style: italic;")
+        self.auto_disabled_label.setStyleSheet(f"color: {TEXT_MUTED}; font-style: italic;")
         form.addRow(self.auto_disabled_label)
 
         return group
@@ -502,7 +504,9 @@ class CameraImageControls(QWidget):
             warning = True
 
         self.exposure_info_label.setText(" ".join(lines))
-        self.exposure_info_label.setStyleSheet("color: #b06000;" if warning else "color: gray;")
+        self.exposure_info_label.setStyleSheet(
+            f"color: {STATUS_WARNING};" if warning else f"color: {TEXT_MUTED};"
+        )
 
         if self.current_gain is not None:
             gain = self.capabilities.get("gain")

@@ -50,12 +50,16 @@ from PySide6.QtWidgets import (
 )
 
 from ui.camera_image_controls import CameraImageControls
+from ui.theme import STATUS_ERROR, STATUS_OK, STATUS_WARNING, TEXT_MUTED
 
 COLOR_LEVEL = QColor(40, 110, 200)
 COLOR_TRIGGER = QColor(220, 40, 40)
 COLOR_THRESHOLD = QColor(240, 140, 0)
-COLOR_EVENT = QColor(255, 210, 210)
+# Bandes de fond de l'historique : semi-transparentes, lisibles
+# sur fond clair comme sombre.
+COLOR_EVENT = QColor(220, 40, 40, 60)
 COLOR_REJECTED = QColor(200, 200, 200)
+COLOR_REJECTED_BAND = QColor(128, 128, 128, 90)
 COLOR_PASS = QColor(60, 160, 60)
 COLOR_FILTERED = QColor(150, 150, 150)
 COLOR_WARNING = QColor(230, 120, 0)
@@ -70,10 +74,11 @@ SATURATION_WARNING_PERCENT = 1.0
 class ClickablePreview(QLabel):
     """
     Aperçu du masque. Un clic émet la position relative (0-1) dans
-    l'image affichée, hors marges dues au redimensionnement.
+    l'image affichée, hors marges dues au redimensionnement, et si
+    la touche Ctrl était enfoncée.
     """
 
-    clicked = Signal(float, float)
+    clicked = Signal(float, float, bool)
 
     def mousePressEvent(self, event):
         pixmap = self.pixmap()
@@ -88,7 +93,8 @@ class ClickablePreview(QLabel):
         y = (event.position().y() - offset_y) / pixmap.height()
 
         if 0 <= x < 1 and 0 <= y < 1:
-            self.clicked.emit(x, y)
+            control = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            self.clicked.emit(x, y, control)
 
 
 class MotionHistoryWidget(QWidget):
@@ -183,7 +189,7 @@ class MotionHistoryWidget(QWidget):
             if not (event_active or rejected):
                 continue
 
-            color = COLOR_REJECTED if rejected else COLOR_EVENT
+            color = COLOR_REJECTED_BAND if rejected else COLOR_EVENT
             painter.fillRect(
                 QRectF(
                     x_at(index) - step / 2,
@@ -398,6 +404,14 @@ class DetectionPanel(QDialog):
         # Zone de mesure de l'automatique, en fractions de l'image.
         self.auto_roi_rect = None
 
+        # Cellules sélectionnées sur le masque (Ctrl+clic pour en
+        # ajouter). Si la liste n'est pas vide, les indicateurs et
+        # l'aperçu se limitent à ces cellules. La dernière cliquée est
+        # aussi la cellule courante de la fenêtre principale.
+        self.selected_cells = []
+        self._synced_cell = None
+        self._selection_mask_cache = None
+
         self.setWindowTitle("Réglages en direct")
         self.setModal(False)
         self.resize(1150, 800)
@@ -451,7 +465,7 @@ class DetectionPanel(QDialog):
         state_layout.addWidget(self.state_label)
 
         self.learning_label = QLabel("")
-        self.learning_label.setStyleSheet("color: #b06000;")
+        self.learning_label.setStyleSheet(f"color: {STATUS_WARNING};")
         state_layout.addWidget(self.learning_label)
 
         self.history_widget = MotionHistoryWidget()
@@ -540,7 +554,23 @@ class DetectionPanel(QDialog):
 
         self.preview_checkbox = QCheckBox("Afficher l'aperçu")
         self.preview_checkbox.setChecked(True)
-        preview_layout.addWidget(self.preview_checkbox)
+
+        self.selection_label = QLabel("")
+        self.selection_label.setWordWrap(True)
+
+        self.clear_selection_button = QPushButton("Toute l'image")
+        self.clear_selection_button.setToolTip(
+            "Désélectionne les cellules : les indicateurs et l'aperçu "
+            "portent de nouveau sur toutes les cellules actives."
+        )
+        self.clear_selection_button.clicked.connect(self.clear_selection)
+
+        preview_top = QHBoxLayout()
+        preview_top.addWidget(self.preview_checkbox)
+        preview_top.addWidget(self.selection_label, 1)
+        preview_top.addWidget(self.clear_selection_button)
+        self.preview_top_widgets = (self.selection_label, self.clear_selection_button)
+        preview_layout.addLayout(preview_top)
 
         self.preview_label = ClickablePreview()
         self.preview_label.clicked.connect(self.on_preview_clicked)
@@ -560,8 +590,10 @@ class DetectionPanel(QDialog):
             "<span style='color:#f0a000'>■</span> éliminé par les "
             "filtres d'objet &nbsp; "
             "<span style='color:#808080'>■</span> cellule désactivée"
-            " &nbsp; <span style='color:#ffd800'>□</span> cellule "
-            "sélectionnée (cliquer pour sélectionner)"
+            " &nbsp; <span style='color:#ffd800'>□</span> cellules "
+            "sélectionnées : clic = une cellule, Ctrl+clic = ajouter "
+            "ou retirer. Les indicateurs et l'aperçu se limitent alors "
+            "à la sélection."
         )
         self.detection_legend.setWordWrap(True)
         preview_layout.addWidget(self.detection_legend)
@@ -621,7 +653,7 @@ class DetectionPanel(QDialog):
 
         self.image_advice_label = QLabel("")
         self.image_advice_label.setWordWrap(True)
-        self.image_advice_label.setStyleSheet("color: #b06000;")
+        self.image_advice_label.setStyleSheet(f"color: {STATUS_WARNING};")
         form.addRow(self.image_advice_label)
 
         self.exposure_gauge = ThresholdGauge(
@@ -654,7 +686,7 @@ class DetectionPanel(QDialog):
 
         self.camera_values_label = QLabel("")
         self.camera_values_label.setWordWrap(True)
-        self.camera_values_label.setStyleSheet("color: gray;")
+        self.camera_values_label.setStyleSheet(f"color: {TEXT_MUTED};")
         form.addRow(self.camera_values_label)
 
         return group
@@ -883,7 +915,7 @@ class DetectionPanel(QDialog):
         self.selected_cell_label = QLabel()
         self.selected_cell_label.setStyleSheet("font-weight: bold;")
         cells_layout.addRow(
-            "Cellule sélectionnée :",
+            "Sélection :",
             self.selected_cell_label,
         )
 
@@ -912,7 +944,7 @@ class DetectionPanel(QDialog):
             "Seuil à appliquer à toutes les cellules actives.\n"
             "Avec les filtres d'objet, 1 à 2 % suffit.\n"
             "Le seuil d'une cellule se règle en cliquant dessus "
-            "dans le masque.",
+            "dans le masque (Ctrl+clic pour en régler plusieurs).",
             suffix=" %",
         )
         self.all_cells_threshold_spinbox.setValue(1)
@@ -949,8 +981,10 @@ class DetectionPanel(QDialog):
         ):
             spinbox.valueChanged.connect(self.on_setting_changed)
 
-        self.cell_enabled_checkbox.toggled.connect(self.on_cell_changed)
-        self.cell_threshold_spinbox.valueChanged.connect(self.on_cell_changed)
+        # clicked : seulement les actions de l'utilisateur (la case
+        # peut afficher un état mixte pour une sélection multiple).
+        self.cell_enabled_checkbox.clicked.connect(self.on_cell_enabled_clicked)
+        self.cell_threshold_spinbox.valueChanged.connect(self.on_cell_threshold_changed)
 
         self.relearn_button.clicked.connect(self.relearn_background)
         self.apply_all_cells_button.clicked.connect(self.apply_threshold_to_all_cells)
@@ -961,7 +995,7 @@ class DetectionPanel(QDialog):
         layout = QHBoxLayout()
 
         self.dirty_label = QLabel("")
-        self.dirty_label.setStyleSheet("color: #b06000; font-weight: bold;")
+        self.dirty_label.setStyleSheet(f"color: {STATUS_WARNING}; font-weight: bold;")
         layout.addWidget(self.dirty_label, 1)
 
         self.revert_button = QPushButton("Annuler les modifications")
@@ -1084,6 +1118,9 @@ class DetectionPanel(QDialog):
         self.image_legend.setVisible(image)
         self.detection_legend.setVisible(not image)
 
+        for widget in self.preview_top_widgets:
+            widget.setVisible(not image)
+
         if image:
             self.preview_group.setTitle("Image caméra")
             self.preview_label.setCursor(Qt.CursorShape.ArrowCursor)
@@ -1092,7 +1129,9 @@ class DetectionPanel(QDialog):
             self.preview_group.setTitle("Masque de détection")
             self.preview_label.setCursor(Qt.CursorShape.PointingHandCursor)
             self.preview_label.setToolTip(
-                "Cliquer sur une cellule pour la sélectionner et régler son seuil."
+                "Clic : sélectionner une cellule et régler son seuil.\n"
+                "Ctrl+clic : ajouter ou retirer une cellule de la sélection.\n"
+                "Les indicateurs se limitent alors aux cellules sélectionnées."
             )
 
         if self.last_frame is not None:
@@ -1211,7 +1250,7 @@ class DetectionPanel(QDialog):
         self.background_threshold_spinbox.setEnabled(uses_background)
         self.relearn_button.setEnabled(uses_background)
 
-    def on_preview_clicked(self, x_ratio, y_ratio):
+    def on_preview_clicked(self, x_ratio, y_ratio, control=False):
         # Sélection de cellule : seulement sur l'onglet Détection.
         if self.current_tab() != "detection":
             return
@@ -1220,56 +1259,164 @@ class DetectionPanel(QDialog):
 
         col = min(detector.grid_cols - 1, int(x_ratio * detector.grid_cols))
         row = min(detector.grid_rows - 1, int(y_ratio * detector.grid_rows))
+        cell_id = row * detector.grid_cols + col
 
-        # Passe par la fenêtre principale : sa sélection et son
-        # panneau latéral restent synchronisés.
-        self.main_window.on_cell_selected(row * detector.grid_cols + col)
+        self.select_cell(cell_id, toggle=control)
+
+    def select_cell(self, cell_id, toggle=False):
+        """
+        Clic : sélectionne une seule cellule. Ctrl+clic (toggle) :
+        ajoute la cellule à la sélection, ou l'en retire.
+        """
+        if not toggle:
+            self.selected_cells = [cell_id]
+        elif cell_id in self.selected_cells:
+            self.selected_cells.remove(cell_id)
+        else:
+            self.selected_cells.append(cell_id)
+
+        self._selection_mask_cache = None
+
+        if self.selected_cells:
+            current = self.selected_cells[-1]
+            self._synced_cell = current
+
+            # Passe par la fenêtre principale : sa sélection et son
+            # panneau latéral restent synchronisés.
+            self.main_window.on_cell_selected(current)
+        else:
+            self._synced_cell = self.main_window.current_cell
+
+        self.refresh_cell_controls()
 
         if self.last_frame is not None:
             self._refresh_preview()
 
+    def clear_selection(self):
+        """Indicateurs et aperçu de nouveau sur toute l'image."""
+        self.selected_cells = []
+        self._selection_mask_cache = None
+        self._synced_cell = self.main_window.current_cell
+        self.refresh_cell_controls()
+
+        if self.last_frame is not None:
+            self._refresh_preview()
+
+    def _sync_selection_with_main_window(self):
+        """
+        Une cellule cliquée dans la fenêtre principale devient la
+        sélection de la fenêtre de réglage.
+        """
+        current = self.main_window.current_cell
+
+        if current != self._synced_cell:
+            self._synced_cell = current
+            self.selected_cells = [current] if current is not None else []
+            self._selection_mask_cache = None
+
     def refresh_cell_controls(self):
-        """Affiche la cellule sélectionnée et ses réglages."""
+        """Affiche la sélection et les réglages de ses cellules."""
+        self._sync_selection_with_main_window()
+
         window = self.main_window
-        cell_id = window.current_cell
-        cell = window.video_widget.cells.get(cell_id) if cell_id is not None else None
+        cells = window.video_widget.cells
+        selected = [cell_id for cell_id in self.selected_cells if cell_id in cells]
 
         self.cell_enabled_checkbox.blockSignals(True)
         self.cell_threshold_spinbox.blockSignals(True)
 
-        if cell is None:
+        if not selected:
             self.selected_cell_label.setText("aucune (cliquer sur le masque)")
+            self.cell_enabled_checkbox.setTristate(False)
             self.cell_enabled_checkbox.setChecked(False)
             self.cell_threshold_spinbox.setValue(0)
         else:
-            self.selected_cell_label.setText(str(cell_id))
-            self.cell_enabled_checkbox.setChecked(bool(cell["enabled"]))
-            self.cell_threshold_spinbox.setValue(int(cell["threshold"]))
+            enabled = {bool(cells[cell_id]["enabled"]) for cell_id in selected}
+
+            if len(selected) == 1:
+                self.selected_cell_label.setText(f"cellule {selected[0]}")
+            else:
+                listed = ", ".join(str(cell_id) for cell_id in sorted(selected))
+                self.selected_cell_label.setText(f"{len(selected)} cellules ({listed})")
+
+            if len(enabled) == 1:
+                self.cell_enabled_checkbox.setTristate(False)
+                self.cell_enabled_checkbox.setChecked(enabled.pop())
+            else:
+                # Cellules activées et désactivées mélangées.
+                self.cell_enabled_checkbox.setTristate(True)
+                self.cell_enabled_checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
+
+            # Seuil de la dernière cellule cliquée ; une modification
+            # s'applique à toute la sélection.
+            self.cell_threshold_spinbox.setValue(int(cells[selected[-1]]["threshold"]))
 
         self.cell_enabled_checkbox.blockSignals(False)
         self.cell_threshold_spinbox.blockSignals(False)
 
-        self.cell_enabled_checkbox.setEnabled(cell is not None)
-        self.cell_threshold_spinbox.setEnabled(cell is not None)
+        self.cell_enabled_checkbox.setEnabled(bool(selected))
+        self.cell_threshold_spinbox.setEnabled(bool(selected))
 
-    def on_cell_changed(self, *_):
+        self._update_selection_label()
+
+    def _update_selection_label(self):
+        count = len(self.selected_cells)
+
+        if count:
+            text = (
+                f"Indicateurs limités à {count} cellule{'s' if count > 1 else ''} sélectionnée"
+                f"{'s' if count > 1 else ''}."
+            )
+        else:
+            text = "Indicateurs sur toutes les cellules actives."
+
+        self.selection_label.setText(text)
+        self.clear_selection_button.setEnabled(bool(count))
+
+    def _selected_existing_cells(self):
+        cells = self.main_window.video_widget.cells
+        return [cell_id for cell_id in self.selected_cells if cell_id in cells]
+
+    def _after_cells_changed(self):
         window = self.main_window
-        cell_id = window.current_cell
-
-        if cell_id is None:
-            return
-
-        cell = window.video_widget.cells[cell_id]
-        cell["enabled"] = self.cell_enabled_checkbox.isChecked()
-        cell["threshold"] = self.cell_threshold_spinbox.value()
 
         # Met à jour le panneau latéral sans réenregistrer :
         # l'enregistrement passe par le bouton « Enregistrer ».
-        window.on_cell_selected(cell_id)
+        if window.current_cell is not None:
+            self._synced_cell = window.current_cell
+            window.on_cell_selected(window.current_cell)
+
+        self.refresh_cell_controls()
         self._set_dirty(True)
 
         if self.last_frame is not None:
             self._refresh_preview()
+
+    def on_cell_enabled_clicked(self, *_):
+        selected = self._selected_existing_cells()
+
+        if not selected:
+            return
+
+        # Après un clic, la case n'a plus d'état mixte.
+        checked = self.cell_enabled_checkbox.checkState() != Qt.CheckState.Unchecked
+        self.cell_enabled_checkbox.setTristate(False)
+
+        for cell_id in selected:
+            self.main_window.video_widget.cells[cell_id]["enabled"] = checked
+
+        self._after_cells_changed()
+
+    def on_cell_threshold_changed(self, value):
+        selected = self._selected_existing_cells()
+
+        if not selected:
+            return
+
+        for cell_id in selected:
+            self.main_window.video_widget.cells[cell_id]["threshold"] = int(value)
+
+        self._after_cells_changed()
 
     def relearn_background(self):
         self.main_window.motion_detector.reset()
@@ -1403,25 +1550,57 @@ class DetectionPanel(QDialog):
 
         enabled_cells = [cell_id for cell_id, cell in cells.items() if cell["enabled"]]
 
+        # Cellules prises en compte par les indicateurs : la sélection
+        # (cellules actives seulement), sinon toutes les cellules actives.
+        selection = self._selected_existing_cells()
+
+        if selection:
+            focus_cells = [cell_id for cell_id in selection if cells[cell_id]["enabled"]]
+        else:
+            focus_cells = enabled_cells
+
         best_cell = None
         best_level = 0.0
 
-        for cell_id in enabled_cells:
+        for cell_id in focus_cells:
             level = motion_levels.get(cell_id, 0.0)
 
             if best_cell is None or level > best_level:
                 best_cell = cell_id
                 best_level = level
 
-        if enabled_cells:
-            lowest_threshold = min(cells[cell_id]["threshold"] for cell_id in enabled_cells)
+        if focus_cells:
+            lowest_threshold = min(cells[cell_id]["threshold"] for cell_id in focus_cells)
         else:
             lowest_threshold = 0
 
+        # État réel de la détection : toutes les cellules actives.
         triggered = any(
             motion_levels.get(cell_id, 0.0) >= cells[cell_id]["threshold"]
             for cell_id in enabled_cells
         )
+
+        focus_triggered = any(
+            motion_levels.get(cell_id, 0.0) >= cells[cell_id]["threshold"]
+            for cell_id in focus_cells
+        )
+
+        object_stats = stats
+        selection_moving = None
+
+        if selection:
+            region = self._selection_mask(detector)
+
+            if region is not None:
+                in_region = detector.blob_stats_in_region(region)
+
+                if in_region is not None:
+                    object_stats = {**stats, **in_region}
+
+                if detector.last_raw_mask is not None and region.any():
+                    selection_moving = (
+                        np.count_nonzero(detector.last_raw_mask[region]) * 100.0 / region.sum()
+                    )
 
         fps = window.camera_manager.get_recording_fps() or 25.0
         capacity = self.history_widget.capacity
@@ -1429,7 +1608,7 @@ class DetectionPanel(QDialog):
         self.history_widget.add_sample(
             best_level,
             lowest_threshold,
-            triggered and bool(motion_levels),
+            focus_triggered and bool(motion_levels),
             window.event_active,
             stats["rejected"],
             seconds_shown=capacity / fps,
@@ -1437,31 +1616,57 @@ class DetectionPanel(QDialog):
 
         best_threshold = cells[best_cell]["threshold"] if best_cell is not None else 0
 
+        if best_cell is not None:
+            cell_note = f"cellule {best_cell}"
+        elif selection:
+            cell_note = "aucune cellule active sélectionnée"
+        else:
+            cell_note = ""
+
         self.cell_gauge.set_values(
             best_level,
             best_threshold,
-            note=(f"cellule {best_cell}" if best_cell is not None else ""),
+            note=cell_note,
         )
+
+        # Le filtre de variation globale porte toujours sur toute
+        # l'image : la jauge reste sur l'image entière.
+        if stats["rejected"]:
+            global_note = "IMAGE IGNORÉE"
+        elif selection_moving is not None:
+            global_note = f"sélection : {selection_moving:.1f} %"
+        else:
+            global_note = ""
 
         self.global_gauge.set_values(
             stats["moving_percent"],
             detector.global_change_limit,
-            note="IMAGE IGNORÉE" if stats["rejected"] else "",
+            note=global_note,
         )
 
         self.area_gauge.set_values(
-            stats["largest_area"],
+            object_stats["largest_area"],
             detector.min_blob_area,
         )
 
         self.solidity_gauge.set_values(
-            stats["largest_solidity"],
+            object_stats["largest_solidity"],
             detector.min_blob_solidity,
         )
 
+        where = " dans la sélection" if selection else ""
         self.objects_label.setText(
-            f"Objets conservés : {stats['kept_count']} sur {stats['blob_count']} candidats"
+            f"Objets conservés{where} : {object_stats['kept_count']} "
+            f"sur {object_stats['blob_count']} candidats"
         )
+
+        if selection:
+            self.gauges_group.setTitle(
+                f"Indicateurs et seuils actuels – sélection ({len(selection)} cellule"
+                f"{'s' if len(selection) > 1 else ''})"
+            )
+        else:
+            self.gauges_group.setTitle("Indicateurs et seuils actuels – toutes les cellules")
 
         self._update_state_label(triggered)
 
@@ -1489,6 +1694,39 @@ class DetectionPanel(QDialog):
 
             if self.preview_checkbox.isChecked():
                 self._refresh_preview()
+
+    def _selection_mask(self, detector):
+        """
+        Masque booléen des cellules sélectionnées, à la taille du
+        masque de détection (mêmes bornes que la grille). None si
+        aucune image n'a encore été analysée.
+        """
+        mask = detector.last_raw_mask if detector.last_raw_mask is not None else detector.last_mask
+
+        if mask is None:
+            return None
+
+        height, width = mask.shape[:2]
+        rows, cols = detector.grid_rows, detector.grid_cols
+        key = (height, width, rows, cols, tuple(self.selected_cells))
+
+        if self._selection_mask_cache is not None and self._selection_mask_cache[0] == key:
+            return self._selection_mask_cache[1]
+
+        region = np.zeros((height, width), dtype=bool)
+
+        for cell_id in self.selected_cells:
+            if cell_id >= rows * cols:
+                continue
+
+            row, col = divmod(cell_id, cols)
+            region[
+                row * height // rows : (row + 1) * height // rows,
+                col * width // cols : (col + 1) * width // cols,
+            ] = True
+
+        self._selection_mask_cache = (key, region)
+        return region
 
     def _refresh_preview(self):
         if self.current_tab() == "image":
@@ -1727,17 +1965,17 @@ class DetectionPanel(QDialog):
 
         if window.event_active:
             text = "MOUVEMENT DÉTECTÉ (événement en cours)"
-            color = "red"
+            color = STATUS_ERROR
         elif triggered:
             text = (
                 "Confirmation en cours : "
                 f"{window.motion_frame_count}"
                 f"/{window.required_motion_frames} images"
             )
-            color = "orange"
+            color = STATUS_WARNING
         else:
             text = "Aucun mouvement"
-            color = "green"
+            color = STATUS_OK
 
         if not window.recording_enabled:
             text += "  –  enregistrement désactivé"
@@ -1777,6 +2015,7 @@ class DetectionPanel(QDialog):
             (gray * 0.6).astype(np.uint8),
             cv2.COLOR_GRAY2RGB,
         )
+        background = preview.copy()
 
         if raw is not None:
             raw_small = cv2.resize(
@@ -1797,10 +2036,21 @@ class DetectionPanel(QDialog):
         rows = detector.grid_rows
         cols = detector.grid_cols
         preview_height, preview_width = preview.shape[:2]
+        selection = set(self._selected_existing_cells())
 
         for row in range(rows):
             for col in range(cols):
-                cell = cells.get(row * cols + col)
+                cell_id = row * cols + col
+                cell = cells.get(cell_id)
+
+                if selection and cell_id not in selection:
+                    # Hors sélection : image assombrie, sans les
+                    # mouvements.
+                    x1 = col * preview_width // cols
+                    x2 = (col + 1) * preview_width // cols
+                    y1 = row * preview_height // rows
+                    y2 = (row + 1) * preview_height // rows
+                    preview[y1:y2, x1:x2] = (background[y1:y2, x1:x2] * 0.45).astype(np.uint8)
 
                 if cell is None or cell["enabled"]:
                     continue
@@ -1821,9 +2071,10 @@ class DetectionPanel(QDialog):
             x = col * preview_width // cols
             preview[:, x] = (90, 90, 90)
 
-        selected = self.main_window.current_cell
+        for selected in selection:
+            if selected >= rows * cols:
+                continue
 
-        if selected is not None and selected < rows * cols:
             row, col = divmod(selected, cols)
             cv2.rectangle(
                 preview,
